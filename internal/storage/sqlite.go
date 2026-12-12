@@ -27,6 +27,7 @@ var (
 func ValidSnapshot(s string) bool { return digest.MatchString(s) }
 
 type Index struct {
+	path     string
 	db       *sql.DB
 	Snapshot string
 }
@@ -50,14 +51,10 @@ func Open(ctx context.Context, dir, pin string) (*Index, error) {
 		return nil, err
 	}
 	if pin == "" {
-		data, err := os.ReadFile(filepath.Join(dir, "active"))
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrMissing
-		}
+		pin, err = Active(dir)
 		if err != nil {
 			return nil, err
 		}
-		pin = strings.TrimSpace(string(data))
 	}
 	if !ValidSnapshot(pin) {
 		return nil, ErrCorrupt
@@ -85,7 +82,7 @@ func Open(ctx context.Context, dir, pin string) (*Index, error) {
 		}
 		return nil, ErrCorrupt
 	}
-	return &Index{db: db, Snapshot: id}, nil
+	return &Index{db: db, Snapshot: id, path: path}, nil
 }
 
 // Redirects are flattened at import so the number of reads is bounded.

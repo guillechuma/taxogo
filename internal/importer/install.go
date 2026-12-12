@@ -2,10 +2,9 @@ package importer
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,8 +15,8 @@ import (
 )
 
 var (
-	ErrBusy     = errors.New("another import is in progress")
-	ErrConflict = errors.New("different snapshot already active; choose a fresh --db directory")
+	ErrBusy     = errors.New("another database writer is active")
+	ErrConflict = errors.New("different snapshot already active; use update --from to switch")
 )
 
 type cancellable struct {
@@ -32,18 +31,23 @@ func (c cancellable) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// Install never replaces an active snapshot. All intermediate files are private
-// to the writer until the complete index and then the pointer are renamed.
+// Install reuses an active snapshot unless an explicit different archive is supplied.
 func Install(ctx context.Context, dir, source string) (string, error) {
+	return install(ctx, dir, source, false, downloadClient())
+}
+
+func Update(ctx context.Context, dir, source string) (string, error) {
+	return install(ctx, dir, source, true, downloadClient())
+}
+
+func withWriter(ctx context.Context, dir string, fn func(dir, stage string) (string, error)) (string, error) {
 	dir, err := storage.Directory(dir)
 	if err != nil {
 		return "", err
 	}
-	in, err := os.Open(source)
-	if err != nil {
+	if err = ctx.Err(); err != nil {
 		return "", err
 	}
-	defer in.Close()
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
@@ -61,68 +65,126 @@ func Install(ctx context.Context, dir, source string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	archive, err := os.Create(filepath.Join(stage, "archive"))
-	if err != nil {
-		return "", err
-	}
-	defer archive.Close()
-	const maxCompressed = 2 << 30
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(hash, archive), io.LimitReader(cancellable{ctx, in}, maxCompressed+1))
-	if err != nil {
-		return "", err
-	}
-	if n > maxCompressed {
-		return "", invalid("compressed archive exceeds 2 GiB")
-	}
-	pin := fmt.Sprintf("sha256:%x", hash.Sum(nil))
-	current, err := storage.Open(ctx, dir, "")
-	if err == nil {
-		defer current.Close()
-		if current.Snapshot != pin {
+	return fn(dir, stage)
+}
+
+func install(ctx context.Context, dir, source string, update bool, client *http.Client) (string, error) {
+	return withWriter(ctx, dir, func(dir, stage string) (string, error) {
+		active, err := storage.Active(dir)
+		if err != nil && !errors.Is(err, storage.ErrMissing) {
+			return "", err
+		}
+		if !update && active != "" && source == "" {
+			return active, nil
+		}
+		archive, err := os.Create(filepath.Join(stage, "archive"))
+		if err != nil {
+			return "", err
+		}
+		defer archive.Close()
+		pin, err := stageSource(ctx, client, source, archive)
+		if err != nil {
+			return "", err
+		}
+		if active != "" && !update && pin != active {
 			return "", ErrConflict
 		}
-		return pin, nil
+		if _, err = archive.Seek(0, 0); err != nil {
+			return "", err
+		}
+		target := filepath.Join(dir, "snapshots", strings.TrimPrefix(pin, "sha256:"), storage.Format)
+		if _, err = os.Stat(filepath.Join(target, "index.sqlite")); err == nil {
+			if err = checkExisting(ctx, dir, pin); err != nil {
+				return "", err
+			}
+		} else if errors.Is(err, os.ErrNotExist) {
+			name := filepath.Base(source)
+			if source == "" {
+				name = archiveURL
+			}
+			if err = publish(ctx, stage, target, name, pin, archive); err != nil {
+				return "", err
+			}
+		} else {
+			return "", err
+		}
+		if active == pin {
+			return pin, nil
+		}
+		return activate(ctx, dir, stage, pin)
+	})
+}
+
+// Publish the index and its digest as a unit before the active pointer changes.
+func publish(ctx context.Context, stage, target, source, pin string, archive io.Reader) error {
+	pending := filepath.Join(stage, "index")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		return err
 	}
-	if !errors.Is(err, storage.ErrMissing) {
-		return "", err
+	file := filepath.Join(pending, "index.sqlite")
+	if err := build(ctx, file, source, pin, archive); err != nil {
+		return err
 	}
-	if _, err = archive.Seek(0, 0); err != nil {
-		return "", err
+	digest, err := storage.IndexDigest(ctx, file)
+	if err != nil {
+		return err
 	}
-	target := filepath.Join(dir, "snapshots", strings.TrimPrefix(pin, "sha256:"), storage.Format)
+	if err = os.WriteFile(file+".sha256", []byte(digest+"\n"), 0600); err != nil {
+		return err
+	}
+	if err = syncPath(file+".sha256", false); err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return err
+	}
 	if err = ctx.Err(); err != nil {
-		return "", err
+		return err
 	}
-	final := filepath.Join(target, "index.sqlite")
-	if _, err = os.Stat(final); errors.Is(err, os.ErrNotExist) {
-		file := filepath.Join(stage, "index.sqlite")
-		if err = build(ctx, file, filepath.Base(source), pin, archive); err != nil {
-			return "", err
-		}
-		if err = os.MkdirAll(target, 0700); err != nil {
-			return "", err
-		}
-		if err = os.Rename(file, final); err != nil {
-			return "", err
-		}
-	} else if err != nil {
-		return "", err
+	if err = os.Rename(pending, target); err != nil {
+		return err
 	}
+	for path := target; path != filepath.Dir(stage); path = filepath.Dir(path) {
+		if err = syncPath(path, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkExisting(ctx context.Context, dir, pin string) error {
 	index, err := storage.Open(ctx, dir, pin)
 	if err != nil {
-		return "", err
+		return err
 	}
-	_, err = index.Info(ctx)
-	index.Close()
+	defer index.Close()
+	if _, err = index.Info(ctx); err != nil {
+		return err
+	}
+	digest, err := index.CheckDigest(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
-	for path := target; path != dir; path = filepath.Dir(path) {
-		if err = syncPath(path, true); err != nil {
+	if digest == "" {
+		_, err = index.Verify(ctx)
+	}
+	return err
+}
+
+func Use(ctx context.Context, dir, pin string) (string, error) {
+	if !storage.ValidSnapshot(pin) {
+		return "", storage.ErrSnapshot
+	}
+	return withWriter(ctx, dir, func(dir, stage string) (string, error) {
+		if err := checkExisting(ctx, dir, pin); err != nil {
 			return "", err
 		}
-	}
+		return activate(ctx, dir, stage, pin)
+	})
+}
+
+func activate(ctx context.Context, dir, stage, pin string) (string, error) {
+	var err error
 	pointer := filepath.Join(stage, "active")
 	if err = os.WriteFile(pointer, []byte(pin+"\n"), 0600); err != nil {
 		return "", err

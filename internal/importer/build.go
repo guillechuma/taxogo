@@ -12,6 +12,7 @@ import (
 )
 
 const staging = `
+PRAGMA user_version=1;
 CREATE TABLE nodes(taxid INTEGER PRIMARY KEY,parent INTEGER,rank TEXT,extra TEXT);
 CREATE TABLE redirects(old_id INTEGER PRIMARY KEY,target INTEGER);
 CREATE TABLE deleted(taxid INTEGER PRIMARY KEY);
