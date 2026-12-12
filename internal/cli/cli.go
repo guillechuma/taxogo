@@ -15,7 +15,7 @@ import (
 )
 
 type session struct {
-	json                     bool
+	json, jsonl, tsv         bool
 	dir, pin, snapshot, from string
 	redirect                 output.Object
 }
@@ -84,11 +84,11 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if arg == "--" {
 			break
 		}
-		if arg == "--json" || arg == "--json=true" {
+		if arg == "--json" || arg == "--json=true" || arg == "--jsonl" || arg == "--jsonl=true" {
 			s.json = true
 		}
 	}
-	if s.json {
+	if s.json || s.jsonl {
 		obj := output.Envelope(s.snapshot)
 		problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
 		var ambiguous *taxonomy.Ambiguous
@@ -123,6 +123,17 @@ func (s *session) command() *cobra.Command {
 	for _, spec := range navigation {
 		queries = append(queries, s.taxonCommand(spec))
 	}
+	for _, cmd := range queries {
+		cmd.Flags().BoolVar(&s.jsonl, "jsonl", false, "write one JSON envelope per input")
+		cmd.Flags().BoolVar(&s.tsv, "tsv", false, "write a tab-separated table with a header")
+
+	}
+	root.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
+		if (s.json && s.jsonl) || (s.tsv && (s.json || s.jsonl)) {
+			return errors.New("choose only one of --json, --jsonl or --tsv")
+		}
+		return nil
+	}
 	root.AddCommand(queries...)
 	s.addDatabaseCommands(root, queries...)
 	return root
@@ -130,7 +141,7 @@ func (s *session) command() *cobra.Command {
 
 func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 	var err error
-	if s.json {
+	if s.json || s.jsonl {
 		obj := s.envelope()
 		obj["data"] = data
 		err = output.JSON(cmd.OutOrStdout(), obj)

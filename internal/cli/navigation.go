@@ -82,7 +82,7 @@ func (s *session) taxon(cmd *cobra.Command, arg string, o taxonOptions) error {
 	}
 	if id != t.ID {
 		s.redirect = output.Object{"from": id, "to": t.ID}
-		if !s.json {
+		if !s.json && !s.jsonl {
 			fmt.Fprintf(cmd.ErrOrStderr(), "TaxID %d merged into %d\n", id, t.ID)
 		}
 	}
@@ -94,6 +94,9 @@ func (s *session) taxon(cmd *cobra.Command, arg string, o taxonOptions) error {
 				return operational(err)
 			}
 			if parent == nil {
+				if s.tsv {
+					return writeTSV(cmd, p, nil)
+				}
 				return s.respond(cmd, nil, "null\n")
 			}
 			t = *parent

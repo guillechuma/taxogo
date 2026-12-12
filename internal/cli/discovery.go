@@ -28,7 +28,11 @@ func available(root *cobra.Command) []*cobra.Command {
 func commandPath(c *cobra.Command) string { return strings.TrimPrefix(c.CommandPath(), "taxogo ") }
 
 func summary(c *cobra.Command) output.Object {
-	return output.Object{"path": strings.Fields(commandPath(c)), "summary": c.Short, "formats": []string{"text", "json"}}
+	formats := []string{"text", "json"}
+	if c.Flags().Lookup("jsonl") != nil {
+		formats = append(formats, "jsonl", "tsv")
+	}
+	return output.Object{"path": strings.Fields(commandPath(c)), "summary": c.Short, "formats": formats}
 }
 
 func (s *session) commands(cmd *cobra.Command, args []string) error {
@@ -81,6 +85,9 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		c.LocalNonPersistentFlags().VisitAll(describe)
 		c.InheritedFlags().VisitAll(describe)
 		d["options"] = options
+		if c.Flags().Lookup("jsonl") != nil {
+			d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv"}}
+		}
 		if c.Name() == "init" || c.Name() == "info" {
 			d["success_schema"] = infoSchema()
 			codes := []string{"USAGE", "IO_ERROR", "INDEX_CORRUPT", "INDEX_INCOMPATIBLE", "SNAPSHOT_NOT_FOUND"}

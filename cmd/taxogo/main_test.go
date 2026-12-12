@@ -76,6 +76,28 @@ func TestCLI(t *testing.T) {
 		t.Fatal("merged ID")
 	}
 	pin := init["snapshot"].(string)
+	if got := run(0, "lineage", "9606", "--fields", "name,parent", "--tsv"); got != "name\tparent\nroot\t\\N\nHomo\t1\nHomo sapiens\t9605\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "children", "9606", "--fields", "rank,name", "--tsv"); got != "rank\tname\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "search", "Homo", "--count", "--tsv"); got != "count\n2\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "parent", "1", "--fields", "name", "--tsv"); got != "name\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "search", "Homo", "--limit", "1", "--jsonl"); strings.Count(got, "\n") != 1 || decode(got)["page"].(object)["next_offset"] != 1.0 {
+		t.Fatal(got)
+	}
+	if got := run(0, "get", "101", "--jsonl"); got != run(0, "get", "101", "--json") {
+		t.Fatal(got)
+	}
+	if decode(run(2, "get", "1", "--jsonl", "--tsv"))["error"].(object)["code"] != "USAGE" {
+		t.Fatal("mixed formats")
+	}
+
 	for _, tc := range []struct {
 		id, fields string
 		want       object

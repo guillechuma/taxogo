@@ -40,7 +40,7 @@ func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.
 		n := offset + len(result.Items)
 		next = &n
 	}
-	if s.json {
+	if s.json || s.jsonl {
 		rows := make([]output.Object, 0, len(result.Items))
 		for _, m := range result.Items {
 			rows = append(rows, p.Record(m))
@@ -52,6 +52,12 @@ func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.
 			return operational(err)
 		}
 		return nil
+	}
+	if s.tsv {
+		if next != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "More results available with --offset %d\n", *next)
+		}
+		return writeTSV(cmd, p, result.Items)
 	}
 	var b strings.Builder
 	for i, m := range result.Items {
@@ -73,14 +79,28 @@ func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.
 }
 
 func (s *session) count(cmd *cobra.Command, n int64) error {
-	return s.respond(cmd, output.Object{"count": n}, fmt.Sprintln(n))
+	text := fmt.Sprintln(n)
+	if s.tsv {
+		text = "count\n" + text
+	}
+	return s.respond(cmd, output.Object{"count": n}, text)
 }
 
 func (s *session) single(cmd *cobra.Command, p output.Projection, m taxonomy.Match) error {
-	if s.json {
+	if s.json || s.jsonl {
 		return s.respond(cmd, p.Record(m), "")
 	}
+	if s.tsv {
+		return writeTSV(cmd, p, []taxonomy.Match{m})
+	}
 	if err := p.Text(cmd.OutOrStdout(), m); err != nil {
+		return operational(err)
+	}
+	return nil
+}
+
+func writeTSV(cmd *cobra.Command, p output.Projection, rows []taxonomy.Match) error {
+	if err := p.TSV(cmd.OutOrStdout(), rows); err != nil {
 		return operational(err)
 	}
 	return nil
