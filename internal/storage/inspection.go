@@ -46,6 +46,13 @@ func (i *Index) Names(ctx context.Context, id taxonomy.ID, class string, limit, 
 	return items, false, rows.Err()
 }
 
+// Earlier format-1 snapshots remain usable without optional checkpoints.
+func (i *Index) hasCheckpoints(ctx context.Context) (bool, error) {
+	var present bool
+	err := i.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='checkpoints')").Scan(&present)
+	return present, err
+}
+
 // Stats aggregates one row per rank. At the root the validated tree spans
 // the entire table, so no recursive walk is needed.
 func (i *Index) Stats(ctx context.Context, root taxonomy.Taxon) (taxonomy.Stats, error) {
@@ -62,6 +69,10 @@ func (i *Index) Stats(ctx context.Context, root taxonomy.Taxon) (taxonomy.Stats,
  WHERE s.child_count>0 AND t.depth=s.depth+1
  ) ` + aggregate + "subtree" + group
 		args = []any{root.ID}
+	} else if present, err := i.hasCheckpoints(ctx); err != nil {
+		return stats, err
+	} else if present {
+		query = "SELECT rank,sum(size),sum(leaves),max(max_depth) FROM checkpoints WHERE rank!='' GROUP BY rank ORDER BY sum(size) DESC,rank"
 	}
 	rows, err := i.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -91,27 +102,40 @@ const SamplingAlgorithm = "pcg-taxid-v1"
 // Random samples an ordinal in a stable ordering. Drawing a numeric TaxID
 // and rounding up to the nearest record would favor IDs after large gaps.
 func (i *Index) Random(ctx context.Context, rank string, seed uint64) (taxonomy.Taxon, error) {
-	var n int64
-	var args []any
-	query := "SELECT taxid FROM taxa"
-	if rank == "" {
-		info, err := i.Info(ctx)
-		if err != nil {
-			return taxonomy.Taxon{}, err
-		}
+	present, err := i.hasCheckpoints(ctx)
+	if err != nil {
+		return taxonomy.Taxon{}, err
+	}
+	var n, start, first int64
+	if present {
+		err = i.db.QueryRowContext(ctx, "SELECT coalesce(sum(size),0) FROM checkpoints WHERE rank=?", rank).Scan(&n)
+	} else if rank == "" {
+		var info Info
+		info, err = i.Info(ctx)
 		n = info.Current
 	} else {
-		query += " WHERE rank=?"
-		args = append(args, rank)
-		if err := i.db.QueryRowContext(ctx, "SELECT count(*) FROM taxa WHERE rank=?", rank).Scan(&n); err != nil {
-			return taxonomy.Taxon{}, err
-		}
+		err = i.db.QueryRowContext(ctx, "SELECT count(*) FROM taxa WHERE rank=?", rank).Scan(&n)
+	}
+	if err != nil {
+		return taxonomy.Taxon{}, err
 	}
 	if n == 0 {
 		return taxonomy.Taxon{}, taxonomy.ErrNoMatch
 	}
-	rng := rand.New(rand.NewPCG(seed, 0))
-	offset := rng.Int64N(n)
+	offset := rand.New(rand.NewPCG(seed, 0)).Int64N(n)
+	if present {
+		err = i.db.QueryRowContext(ctx, "SELECT start,first_id FROM checkpoints WHERE rank=? AND start<=? ORDER BY start DESC LIMIT 1", rank, offset).Scan(&start, &first)
+		if err != nil {
+			return taxonomy.Taxon{}, err
+		}
+	}
+	query := "SELECT taxid FROM taxa WHERE taxid>=?"
+	args := []any{first}
+	if rank != "" {
+		query += " AND rank=?"
+		args = append(args, rank)
+	}
+	offset -= start
 	var id taxonomy.ID
 	if err := i.db.QueryRowContext(ctx, query+" ORDER BY taxid LIMIT 1 OFFSET ?", append(args, offset)...).Scan(&id); err != nil {
 		return taxonomy.Taxon{}, err

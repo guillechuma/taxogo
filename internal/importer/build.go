@@ -105,6 +105,9 @@ func build(ctx context.Context, file, source, pin string, r io.Reader) error {
 		pin, storage.Format, source, time.Now().UTC().Format(time.RFC3339)); err != nil {
 		return err
 	}
+	if err = buildCheckpoints(ctx, tx); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}

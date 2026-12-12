@@ -1,8 +1,14 @@
 package storage_test
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/guillechuma/taxogo/internal/importer"
@@ -96,5 +102,75 @@ func TestInspection(t *testing.T) {
 	}
 	if !seen[40] || !seen[9606] {
 		t.Fatal(seen)
+	}
+}
+
+// Compare both sides of the optional acceleration path using the same
+// synthetic, sparse set of IDs and a partial last block.
+func TestCheckpointCompatibility(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dump.gz")
+	m := testfixture.Members()
+	var names, nodes strings.Builder
+	for i := range 2300 {
+		id := strconv.Itoa(20000 + 7*i)
+		rank := "species"
+		if i%3 == 0 {
+			rank = "genus"
+		}
+		nodes.WriteString(testfixture.Node(id, "1", rank))
+		fmt.Fprintf(&names, "%s\t|\tExample %s\t|\t\t|\tscientific name\t|\n", id, id)
+	}
+	m["names.dmp"] += names.String()
+	m["nodes.dmp"] += nodes.String()
+	if err := testfixture.Archive(file, m); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := importer.Install(ctx, dir, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() ([]taxonomy.ID, taxonomy.Stats) {
+		db, err := storage.Open(ctx, dir, pin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		root, err := db.Lookup(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stats, err := db.Stats(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []taxonomy.ID
+		for _, rank := range []string{"", "species", "genus"} {
+			for seed := range uint64(20) {
+				node, err := db.Random(ctx, rank, seed)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, node.ID)
+			}
+		}
+		return ids, stats
+	}
+	ids, stats := read()
+	path := filepath.Join(dir, "snapshots", strings.TrimPrefix(pin, "sha256:"), storage.Format, "index.sqlite")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = legacy.Exec("DROP TABLE checkpoints; DROP INDEX taxa_by_rank"); err != nil {
+		t.Fatal(err)
+	}
+	if err = legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	oldIDs, oldStats := read()
+	if !slices.Equal(ids, oldIDs) || !reflect.DeepEqual(stats, oldStats) {
+		t.Fatal(ids, oldIDs, stats, oldStats)
 	}
 }
