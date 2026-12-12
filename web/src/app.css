@@ -1,6 +1,6 @@
 @import '@ui-sdk/core/layer.css';
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   font:
     14px 'Manrope Variable',
     sans-serif;
@@ -16,14 +16,14 @@ p {
   margin: 0;
 }
 .shell {
-  --bg: #f8f8f0;
-  --paper: #fffffa;
-  --ink: #172e28;
-  --mute: #53695f;
-  --rule: #d8dfd5;
-  --accent: #11654d;
-  --tint: #d9ecda;
-  --inverse: white;
+  --bg: #081719;
+  --paper: #102326;
+  --ink: #eef6e9;
+  --mute: #afc5c0;
+  --rule: #294446;
+  --accent: #9ce7be;
+  --tint: #1d443b;
+  --inverse: #08201b;
   height: 100dvh;
   min-height: 620px;
   display: grid;
@@ -31,25 +31,6 @@ p {
   color: var(--ink);
   background: var(--bg);
   position: relative;
-}
-.night {
-  color-scheme: dark;
-  --bg: #09212b;
-  --paper: #102e38;
-  --ink: #f2faf4;
-  --mute: #aec4c8;
-  --rule: #315059;
-  --accent: #a9ebd2;
-  --tint: #244c53;
-  --inverse: #07242a;
-}
-.plum {
-  --bg: #f7f3fa;
-  --ink: #2e233e;
-  --mute: #70617a;
-  --rule: #e1d8e6;
-  --accent: #644495;
-  --tint: #e6daf6;
 }
 button,
 input,
@@ -287,3 +268,156 @@ h2 {
     transition: none !important;
   }
 }
+body {
+  background: #081719;
+}
+main {
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 38% 60%, #11302f55, transparent 65%),
+    radial-gradient(#85c8b920 0.95px, transparent 1px) center/21px 21px;
+}
+.surface {
+  flex: 1;
+  min-height: 0;
+}
+.crumb {
+  padding: 10px 0;
+  margin: 0 3vw;
+  height: 60px;
+  flex-shrink: 0;
+  max-width: calc(94vw - 130px);
+  color: var(--mute);
+  font-size: 13px;
+  overflow: auto;
+  white-space: nowrap;
+}
+.crumb button:last-child {
+  color: var(--accent);
+}
+.crumb svg {
+  flex-shrink: 0;
+}
+.panel {
+  box-shadow: 0 7px 30px #0003;
+}
+.dock {
+  display: flex;
+  gap: 26px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px auto 20px;
+  padding: 14px 20px;
+  max-width: min(94vw, 900px);
+  background: linear-gradient(115deg, #183132, #0f2225);
+}
+.selected {
+  min-width: 0;
+}
+.selected h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selected small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.dock .line {
+  flex-shrink: 0;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.primary:hover {
+  filter: brightness(1.09);
+}
+dialog {
+  background: var(--paper);
+  color: var(--ink);
+  width: min(94vw, 570px);
+  max-height: 86dvh;
+  overflow: auto;
+  padding: 26px;
+}
+dialog::backdrop {
+  background: #010a0baf;
+  backdrop-filter: blur(5px);
+}
+dialog .close {
+  float: right;
+}
+dialog h2 {
+  font-size: 40px;
+  margin-top: 12px;
+}
+dialog p,
+dialog .line,
+dialog h3 {
+  margin: 16px 0;
+  line-height: 1.55;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+code {
+  display: block;
+  padding: 12px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin: 12px 0;
+  border-radius: 10px;
+}
+.warning,
+[role='alert'] {
+  color: #ffcb8c;
+}
+.notice {
+  position: absolute;
+  z-index: 2;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 16px 20px;
+  display: flex;
+  gap: 14px;
+  max-width: 90vw;
+  align-items: center;
+  flex-wrap: wrap;
+}
+@media (max-width: 750px) {
+  .dock {
+    gap: 10px;
+    flex-direction: column;
+    text-align: center;
+    padding: 11px 15px;
+    margin-bottom: 12px;
+  }
+  .dock .line {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+  .dock .pill {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+  .dock h2 {
+    font-size: 25px;
+    max-width: 80vw;
+  }
+  .selected small {
+    font-size: 11px;
+  }
+  .crumb {
+    font-size: 12px;
+  }
+  dialog {
+    padding: 18px;
+  }
+}
+a{color:var(--accent)}
+dialog .list p{margin:0}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}

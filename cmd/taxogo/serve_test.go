@@ -1,0 +1,107 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/guillechuma/taxogo/internal/testfixture"
+)
+
+func TestServe(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "taxogo")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	run := func(code int, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+		return string(out)
+	}
+	t.Setenv("TAXOGO_DB", filepath.Join(dir, "db"))
+	if !strings.Contains(run(0, "schema", "serve", "--json"), "65535") {
+		t.Fatal("missing port schema")
+	}
+	run(2, "serve", "--host", "0.0.0.0")
+	run(2, "serve", "--port", "65536")
+	run(2, "serve", "--port", "0", "--port", "1")
+	run(2, "serve", "--jsonl")
+	run(2, "serve", "01")
+	run(4, "serve")
+	archive := filepath.Join(dir, "data.tar.gz")
+	if err := testfixture.Archive(archive, testfixture.Members()); err != nil {
+		t.Fatal(err)
+	}
+	run(0, "init", "--from", archive)
+	run(4, "serve", "--snapshot", "sha256:"+strings.Repeat("0", 64))
+	run(3, "serve", "102")
+	cmd := exec.CommandContext(ctx, bin, "serve", "101", "--json")
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	reader := bufio.NewReader(stdout)
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ready struct {
+		Data struct {
+			URL         string
+			Taxid, Root int
+		}
+		Redirect struct{ From, To int }
+		Snapshot string
+	}
+	if err = json.Unmarshal(line, &ready); err != nil || ready.Data.Taxid != 101 || ready.Data.Root != 9606 || ready.Redirect.From != 101 || ready.Redirect.To != 9606 || !strings.HasPrefix(ready.Data.URL, "http://127.0.0.1:") {
+		t.Fatalf("%s %v", line, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", ready.Data.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.URL.Query().Get("snapshot") != ready.Snapshot {
+		t.Fatal("unpinned URL")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.Status)
+	}
+	run(5, "serve", "--port", req.URL.Port())
+	if err = cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if reader.Buffered() != 0 {
+		t.Fatal("unexpected output")
+	}
+	if err = cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 130 || stderr.Len() != 0 {
+		t.Fatalf("shutdown: %v %s", err, stderr.String())
+	}
+}

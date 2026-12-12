@@ -1,129 +1,258 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/svelte/segmented-control'
-  import { GitFork, Orbit, GitCompare, Search, Database, X, Check, Copy } from '@lucide/svelte'
-  import { taxa, byID, snapshot, type Taxon } from './lib/taxa'
+  import {
+    GitFork,
+    Orbit,
+    Database,
+    X,
+    GitCompare,
+    ChevronRight,
+    Download,
+    BookOpen,
+  } from '@lucide/svelte'
+  import {
+    chain,
+    snapshot,
+    query,
+    message,
+    short,
+    type Session,
+    type Taxon,
+    type Reply,
+  } from './lib/taxa'
   import Living from './Living.svelte'
   import Atlas from './Atlas.svelte'
   import Compare from './Compare.svelte'
-
+  import Search from './Search.svelte'
+  import Command from './Command.svelte'
+  import Details from './Details.svelte'
   const modes = [
     { name: 'Living tree', icon: GitFork },
     { name: 'Radial atlas', icon: Orbit },
     { name: 'Compare', icon: GitCompare },
   ]
+  type Pages = Record<number, Reply<Taxon[]>>
+  type BranchView = { requested: string; root: Taxon; lineage: Taxon[] }
+  let pages = $state.raw<Pages>({})
+  let retry = $state<() => void>(() => {})
+  const visible = (id: number) =>
+    Object.values(pages)
+      .flatMap((page) => page.data)
+      .find((n) => n.taxid === id)
+  $effect(() => {
+    if (!branch || !selection || busy || error) return
+    const offsets = Object.fromEntries(
+      Object.entries(pages).map(([id, result]) => [id, result.page!.offset]),
+    )
+    history.replaceState({ offsets, selection: selection.taxid }, '')
+  })
+  function changeView(next: string | null) {
+    if (!branch || !selection || next !== 'Living tree' || selection === branch.root) return
+    const row = visible(selection.taxid)
+    if (row) selection = row
+    else focus(String(selection.taxid))
+  }
+  let session = $state.raw<Session>()
+  let branch = $state.raw<BranchView>()
+  let selection = $state.raw<Taxon>()
   let view = $state('Living tree')
-  let selected = $state.raw(byID(9606))
-  let second = $state.raw(byID(9598))
-  let query = $state('')
-  let info = $state(false)
-  let copied = $state(false)
-  let search = $state<HTMLInputElement>()
-  const command = 'taxogo tree 9604 --depth 12 --limit 1000 --snapshot ' + snapshot + ' --json'
-  let results = $derived(
-    taxa.filter(
-      (n) =>
-        n.data.name.toLowerCase().includes(query.trim().toLowerCase()) ||
-        String(n.data.taxid) === query.trim(),
-    ),
-  )
-  function select(n: Taxon) {
-    selected = n
-    query = ''
-    info = false
+  let panel = $state(''),
+    error = $state(''),
+    busy = $state(false),
+    full = $state(false)
+  let second = $state('')
+  let controller: AbortController | undefined
+  let operand = $derived(selection === branch?.root ? branch?.requested : String(selection?.taxid))
+  let dialog: HTMLDialogElement
+  function show(name: string) {
+    panel = name
+    dialog.showModal()
   }
-  function keyboard(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      query = ''
-      info = false
-    }
-    if (e.key === '/' && e.target !== search && view !== 'Compare') {
-      e.preventDefault()
-      search?.focus()
+  function inspect(t: Taxon) {
+    selection = t
+  }
+  function focus(id: string, push = true) {
+    return load(id, push)
+  }
+  async function load(id: string, push: boolean) {
+    controller?.abort()
+    const request = (controller = new AbortController())
+    retry = () => load(id, push)
+    busy = true
+    error = ''
+    try {
+      const signal = request.signal
+      session ??= (await query<Session>('session', {}, signal)).data
+      const requested = id || String(session.taxid)
+      const lineage = await chain('lineage', { id: requested }, signal)
+      const root = lineage.at(-1)!
+      const restored = !push ? history.state : null
+      const offsets: Record<string, number> = restored?.offsets ?? { [root.taxid]: 0 }
+      const loaded: Pages = {}
+      const queue = [root]
+      while (queue.length && Object.keys(loaded).length < 20) {
+        const parent = queue.shift()!
+        if (!parent.child_count || !Object.hasOwn(offsets, parent.taxid)) continue
+        const page = await query<Taxon[]>(
+          'children',
+          {
+            id: parent === root ? requested : parent.taxid,
+            offset: offsets[parent.taxid]!,
+            limit: 50,
+          },
+          signal,
+        )
+        loaded[parent.taxid] = page
+        queue.push(...page.data)
+      }
+      if (signal.aborted) return
+      pages = loaded
+      branch = { requested, root, lineage }
+      selection = visible(restored?.selection) ?? root
+      full = false
+      const url = new URL(location.href)
+      url.searchParams.set('taxid', requested)
+      if (push) history.pushState(null, '', url)
+      else history.replaceState(null, '', url)
+      document.title = root.name + ' · TaxoGo'
+    } catch (e) {
+      if (!request.signal.aborted) error = message(e)
+    } finally {
+      if (!request.signal.aborted) busy = false
     }
   }
+  function restore() {
+    dialog?.close()
+    focus(new URL(location.href).searchParams.get('taxid') ?? '', false)
+  }
+  onMount(() => {
+    restore()
+    return () => controller?.abort()
+  })
+  let crumbs = $derived(branch?.lineage ?? [])
+  let shown = $derived(!full && crumbs.length > 4 ? [crumbs[0]!, ...crumbs.slice(-2)] : crumbs)
 </script>
 
-<svelte:window onkeydown={keyboard} />
-<div class="shell" class:night={view === 'Radial atlas'} class:plum={view === 'Compare'}>
+<svelte:window onpopstate={restore} />
+<div class="shell">
   <header>
     <div class="brand"><GitFork size={28} strokeWidth={2.2} />TaxoGo</div>
-    <SegmentedControl
-      aria-label="Explorer view"
-      bind:value={view}
-      onValueChange={() => {
-        query = ''
-        info = false
-      }}
-    >
+    <SegmentedControl aria-label="Explorer view" bind:value={view} onValueChange={changeView}>
       {#each modes as mode (mode.name)}
         <SegmentedControlItem value={mode.name}>
           <mode.icon size={16} />{mode.name}
         </SegmentedControlItem>
       {/each}
     </SegmentedControl>
-    {#if view !== 'Compare'}
-      <label class="search">
-        <Search size={16} /><input
-          aria-label="Search Hominidae"
-          bind:this={search}
-          bind:value={query}
-          onfocus={() => (info = false)}
-          placeholder="Find name or TaxID"
-        />
-        {#if query}<button aria-label="Clear search" onclick={() => (query = '')}>
-            <X size={15} />
-          </button>{:else}<kbd>/</kbd>{/if}
-      </label>
-    {:else}<span class="scope">Hominidae · {taxa.length} taxa</span>{/if}
-    {#if query.trim()}
-      <div class="results panel">
-        {#each results as n (n.id)}
-          <button onclick={() => select(n)}>{n.data.name} <small>{n.id}</small></button>
-        {:else}No match in Hominidae{/each}
-      </div>
-    {/if}
+    {#key view}<Search
+        label={view === 'Compare' ? 'Find second taxon' : 'Find a taxon'}
+        choose={(id) => {
+          if (view === 'Compare') second = id
+          else focus(id)
+        }}
+      />{/key}
   </header>
   <main>
-    {#if view === 'Living tree'}
-      <Living {selected} {select} compare={() => (view = 'Compare')} />
-    {:else if view === 'Radial atlas'}
-      <Atlas {selected} {select} />
-    {:else}
-      <Compare bind:a={selected} bind:b={second} />
+    {#if busy}<div class="notice panel" aria-live="polite">Loading snapshot…</div>{/if}
+    {#if error}<div class="notice panel" role="alert">
+        {error}<button onclick={retry}>Retry</button>
+      </div>{/if}
+    {#if branch && selection}
+      {@const current = branch}
+      {@const chosen = selection}
+      {#if view !== 'Compare'}
+        <nav class="crumb line" aria-label="Lineage">
+          {#each shown as n, i (n.taxid)}
+            {#if i}<ChevronRight size={13} />{/if}
+            {#if i === 1 && shown.length !== crumbs.length}
+              <button onclick={() => (full = true)}>
+                +{crumbs.length - 3} ancestors
+              </button><ChevronRight size={13} />
+            {/if}
+            <button onclick={() => focus(String(n.taxid))} title={n.rank + ' · ' + n.taxid}>
+              {short(n, 24)}
+            </button>
+          {/each}
+          {#if full}<button onclick={() => (full = false)}>Condense</button>{/if}
+          {#if current.requested !== String(current.root.taxid)}<span class="warning">
+              {current.requested} merged into {current.root.taxid}
+            </span>{/if}
+        </nav>
+      {/if}
+      {#key current}
+        <div hidden={view !== 'Living tree'} class="surface">
+          <Living root={current.root} bind:pages selected={chosen} {inspect} {focus} />
+        </div>
+        {#if view === 'Radial atlas'}
+          <div class="surface">
+            <Atlas {show} root={current.root} selected={chosen} {inspect} {focus} />
+          </div>
+        {/if}
+      {/key}
+      {#if view === 'Compare'}
+        <Compare a={chosen} bind:second {focus} back={() => (view = 'Living tree')} />
+      {:else if view === 'Living tree'}
+        <section class="dock panel">
+          <div aria-live="polite" class="selected">
+            <small>
+              {chosen.rank} · TaxID {chosen.taxid} · {chosen.child_count}
+              {chosen.child_count === 1 ? 'child' : 'children'}
+            </small>
+            <h2 title={chosen.name}>{chosen.name}</h2>
+          </div>
+          <div class="line">
+            {#if chosen !== current.root}<button
+                class="pill primary"
+                onclick={() => focus(String(chosen.taxid))}
+              >
+                Focus
+              </button>
+            {:else if chosen.parent}<button
+                class="pill primary"
+                onclick={() => focus(String(chosen.parent))}
+              >
+                Parent
+              </button>{/if}
+            <button class="pill" onclick={() => show('Taxon details')}>
+              <BookOpen size={15} />Inspect
+            </button>
+            <button class="pill" onclick={() => show('Export tree')}>
+              <Download size={15} />Export
+            </button>
+          </div>
+        </section>
+      {/if}
     {/if}
   </main>
   <footer>
-    <button
-      onclick={() => {
-        info = !info
-        query = ''
-      }}
-      aria-expanded={info}
-    >
-      <Database size={14} /> NCBI Taxonomy <span>{snapshot.slice(7, 15)}</span>
+    <button onclick={() => show('Pinned snapshot')}>
+      <Database size={14} />NCBI Taxonomy <span>{snapshot.slice(7, 15)}</span>
     </button>
-    <span>Hominidae · {taxa.length} taxa</span>
+    <span>{session?.info.current_count.toLocaleString()} taxa</span>
     <span>Classification edges only</span>
   </footer>
-  {#if info}
-    <section class="info panel">
-      <button aria-label="Close snapshot" onclick={() => (info = false)}><X size={18} /></button>
-      <h2>Reproduce this branch</h2>
-      <p>Complete Hominidae extract · {taxa.length} taxa · schema v1</p>
-      <code>{command}</code>
-      <button
-        class="pill"
-        onclick={async () => {
-          try {
-            await navigator.clipboard.writeText(command)
-            copied = true
-          } catch {
-            window.getSelection()?.selectAllChildren(document.querySelector('code')!)
-          }
-        }}
-      >
-        {#if copied}<Check size={16} /> Copied{:else}<Copy size={16} /> Copy command{/if}
-      </button>
-    </section>
-  {/if}
+  <dialog bind:this={dialog} onclose={() => (panel = '')} aria-label={panel} class="panel">
+    <button class="close" aria-label="Close dialog" onclick={() => dialog.close()}>
+      <X size={20} />
+    </button>
+    <div class="eyebrow">{panel}</div>
+    {#if panel === 'Pinned snapshot' && session}
+      <h2>NCBI Taxonomy</h2>
+      <code>{snapshot}</code>
+      <p>{session.info.source} · Imported {session.info.imported_at}</p>
+      <p>TaxoGo {session.version} · Index {session.info.index_format} · Schema 1</p>
+      <Command
+        text={'taxogo serve ' + (branch?.requested ?? session.taxid) + ' --snapshot ' + snapshot}
+        label="Copy launch command"
+      />
+      <p><a href="/assets/licenses.txt" target="_blank" rel="noreferrer">Interface licenses</a></p>
+    {:else if panel && selection && operand}
+      {#key panel + operand}<Details
+          taxon={selection}
+          id={operand}
+          exporting={panel === 'Export tree'}
+        />{/key}
+    {/if}
+  </dialog>
 </div>

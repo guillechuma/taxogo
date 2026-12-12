@@ -90,6 +90,9 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		c.LocalNonPersistentFlags().VisitAll(describe)
 		c.InheritedFlags().VisitAll(describe)
 		d["options"] = options
+		if c.Name() == "serve" {
+			describeServe(d, options)
+		}
 		if c.Flags().Lookup("jsonl") != nil {
 			d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv"}}
 		}

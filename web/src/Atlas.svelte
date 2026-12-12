@@ -1,17 +1,68 @@
 <script lang="ts">
-  import { hierarchy, partition } from 'd3-hierarchy'
+  import { stratify, partition } from 'd3-hierarchy'
   import { ArrowUpLeft, Scan, RotateCcw } from '@lucide/svelte'
-  import { tree, short, type Taxon } from './lib/taxa'
-
-  let { selected, select }: { selected: Taxon; select: (n: Taxon) => void } = $props()
-  let center = $state.raw(tree)
-  let over = $state.raw<Taxon>()
-  let detail = $derived(over ?? selected)
+  import {
+    query,
+    short,
+    command,
+    message,
+    type Taxon,
+    type Branch,
+    type NodeRecord,
+  } from './lib/taxa'
+  import Command from './Command.svelte'
+  let {
+    show,
+    root,
+    selected,
+    inspect,
+    focus,
+  }: {
+    show: (name: string) => void
+    root: Taxon
+    selected: Taxon
+    inspect: (n: Taxon) => void
+    focus: (id: string) => void
+  } = $props()
+  let branch = $state.raw<Branch>()
+  let over = $state.raw<NodeRecord>()
+  let error = $state(''),
+    refresh = $state(0)
+  let args = $derived({ id: root.taxid, depth: 4, limit: 120 })
+  $effect(() => {
+    const request = new AbortController()
+    void refresh
+    error = ''
+    query<Branch>('tree', args, request.signal)
+      .then((result) => {
+        if (!request.signal.aborted) {
+          branch = result.data
+          if (!branch.nodes.some((n) => n.taxid === selected.taxid)) inspect(root)
+        }
+      })
+      .catch((e) => {
+        if (!request.signal.aborted) error = message(e)
+      })
+    return () => request.abort()
+  })
+  let center = $derived(
+    stratify<NodeRecord>()
+      .id((n) => String(n.taxid))
+      .parentId((n) => n.parent?.toString())(
+      branch?.nodes ?? [{ ...root, parent: null, level: 0, omitted_children: root.child_count }],
+    ),
+  )
+  let detail = $derived(
+    over ?? center.find((n) => n.data.taxid === selected.taxid)?.data ?? center.data,
+  )
+  function pick(n: NodeRecord) {
+    over = undefined
+    inspect(n.level ? { ...n, depth: root.depth + n.level } : root)
+  }
   const palette = ['#74ddc6', '#a2adff', '#e1bf80', '#f49d88']
   const tau = Math.PI * 2
-  let chart = $derived(
-    partition<Taxon>().size([tau, 1])(hierarchy(center, (n) => n.children).count()),
-  )
+  let chart = $derived(partition<NodeRecord>().size([tau, 1])(center.count()))
+  let highlighted = $derived(chart.find((n) => n.data === detail)?.ancestors() ?? [])
   let step = $derived(222 / Math.max(1, chart.height))
   function point(r: number, a: number) {
     return [Math.sin(a) * r, -Math.cos(a) * r].join(' ')
@@ -47,14 +98,6 @@
       'Z'
     )
   }
-  function focus(n: Taxon) {
-    center = n
-    over = undefined
-    select(n)
-  }
-  $effect(() => {
-    if (!selected.ancestors().includes(center)) center = tree
-  })
 </script>
 
 <div class="atlas">
@@ -68,20 +111,20 @@
             stroke="#66858a"
           />
         {/each}
-        {#each chart.descendants().slice(1) as p (p.data.id)}
+        {#each chart.descendants().slice(1) as p (p.data.taxid)}
           {@const angle = (p.x0 + p.x1) / 2}
           {@const r = 81 + (p.depth - 1) * step}
           {@const color =
             palette[chart.children!.indexOf(p.ancestors()[p.depth - 1]!) % palette.length]}
-          {@const active = detail.ancestors().includes(p.data)}
+          {@const active = highlighted.includes(p)}
           <g
             role="button"
             tabindex="0"
-            aria-label={'Inspect ' + p.data.data.name}
+            aria-label={'Inspect ' + p.data.name}
             onkeydown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
-                select(p.data)
+                pick(p.data)
               }
             }}
             onmouseenter={() => (over = p.data)}
@@ -90,17 +133,17 @@
             onblur={() => (over = undefined)}
             onclick={() => {
               over = undefined
-              select(p.data)
+              pick(p.data)
             }}
           >
             <path
               d={arc(r, p.x0, p.x1)}
               fill={color}
               fill-opacity={active ? 1 : 0.94 - p.depth * 0.085}
-              stroke={active ? '#fff' : 'none'}
+              stroke={active ? '#fff' : p.data.omitted_children ? '#ffc482' : 'none'}
               stroke-width="1.6"
             />
-            {#if (p.x1 - p.x0) * (r + step / 2) > 96 && p.data.data.name.length < 17}
+            {#if (p.x1 - p.x0) * (r + step / 2) > Math.max(85, p.data.name.length * 9) && p.data.name.length < 17}
               <text
                 transform={'rotate(' +
                   (angle * 180) / Math.PI +
@@ -110,54 +153,83 @@
                   (angle > Math.PI / 2 && angle < 1.5 * Math.PI ? 180 : 0) +
                   ')'}
               >
-                {p.data.data.name}
+                {p.data.name}
               </text>
             {/if}
           </g>
         {/each}
         <circle r="74" stroke="#60858b" fill="#0c2b36" />
-        <text class="center" y="-7">{short(center, 13)}</text>
+        <text class="center" y="-7">{short(root, 13)}</text>
         <text class="id" y="16">{center.id}</text>
       </svg>
     {/key}
   </div>
   <article>
-    <div class="eyebrow">Radial atlas / {center.data.name}</div>
-    <h1>{detail.data.name}</h1>
-    <small>{detail.data.rank} · TaxID {detail.id}</small>
-    <div class="stats">
-      <div>
-        <h2>{detail.data.child_count}</h2>
-        Direct children
+    <div class="eyebrow">Radial atlas / {short(root)}</div>
+    {#if error}<p role="alert">{error}</p>
+      <button onclick={() => refresh++}>Retry</button>
+    {:else if branch}
+      <h1>{detail.name}</h1>
+      <small>{detail.rank} · TaxID {detail.taxid}</small>
+      <div class="stats">
+        <div>
+          <h2>{detail.child_count}</h2>
+          Direct children
+        </div>
+        <div>
+          <h2>{detail.omitted_children}</h2>
+          Children omitted
+        </div>
       </div>
-      <div>
-        <h2>{detail.leaves().length}</h2>
-        Leaves in subtree
+      <div class="line">
+        {#if detail.level && detail.child_count}
+          <button class="pill primary" onclick={() => focus(String(detail.taxid))}>
+            <Scan size={16} />Center here
+          </button>
+        {/if}
+        {#if root.parent}<button class="pill" onclick={() => focus(String(root.parent))}>
+            <ArrowUpLeft size={16} />Parent
+          </button>{/if}
+        <button class="pill" onclick={() => inspect(root)}><RotateCcw size={15} />Reset</button>
       </div>
-    </div>
-    <div class="line">
-      {#if center !== selected && selected.children}
-        <button class="pill primary" onclick={() => focus(selected)}>
-          <Scan size={16} />Center here
+      <p class:warning={branch.truncated}>
+        {branch.nodes.length} nodes · {branch.truncated
+          ? 'Truncated · gold outlines mark cutoffs'
+          : 'Complete branch'}
+      </p>
+      <p>
+        One ring per generation. Sector width counts visible tips, including cutoffs. The atlas
+        shows up to four generations and 120 nodes.
+      </p>
+      <div class="line">
+        <button
+          class="pill"
+          onclick={() => {
+            pick(detail)
+            show('Taxon details')
+          }}
+        >
+          Inspect
         </button>
-      {/if}
-      {#if center.parent}
-        <button class="pill" onclick={() => focus(center.parent!)}>
-          <ArrowUpLeft size={16} />Parent
+        <button
+          class="pill"
+          onclick={() => {
+            pick(detail)
+            show('Export tree')
+          }}
+        >
+          Export
         </button>
-      {/if}
-      <button class="pill" onclick={() => focus(tree)}><RotateCcw size={15} />Reset</button>
-    </div>
-    <p>
-      Each ring adds one generation. Sector width shows the fraction of leaves under the center
-      taxon. Select a sector to inspect it.
-    </p>
+        <Command text={command('tree', args)} />
+      </div>
+    {:else}<p>Loading atlas…</p>{/if}
   </article>
 </div>
 
 <style>
   .atlas {
     height: 100%;
+    overflow: auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -173,7 +245,7 @@
   svg {
     width: 100%;
     height: 100%;
-    max-height: calc(100dvh - 135px);
+    max-height: 100%;
     animation: bloom 0.48s ease-out;
   }
   @keyframes bloom {
@@ -206,6 +278,9 @@
   }
   article {
     width: min(32vw, 350px);
+    max-height: 100%;
+    overflow: auto;
+    padding: 16px 0;
   }
   h1 {
     margin: 14px 0;
@@ -223,11 +298,14 @@
   .line {
     flex-wrap: wrap;
   }
+  p.warning {
+    color: #ffcb8c;
+  }
   p {
     font-size: 13px;
     line-height: 1.75;
     color: var(--mute);
-    margin-top: 24px;
+    margin: 12px 0;
   }
   @media (max-width: 750px) {
     .atlas {
@@ -237,11 +315,15 @@
       overflow: auto;
     }
     .dial {
-      width: min(98vw, 50vh);
+      width: min(98vw, 44vh);
+      flex-shrink: 0;
       height: auto;
     }
     article {
       width: 90vw;
+      max-height: none;
+      overflow: visible;
+      flex-shrink: 0;
       padding-bottom: 24px;
     }
     h1,

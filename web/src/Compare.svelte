@@ -1,82 +1,102 @@
 <script lang="ts">
   import { ArrowLeftRight } from '@lucide/svelte'
-  import { taxa, type Taxon } from './lib/taxa'
-  let { a = $bindable(), b = $bindable() }: { a: Taxon; b: Taxon } = $props()
-  let lca = $derived(a.ancestors().find((n) => b.ancestors().includes(n))!)
-  let path = $derived(a.path(b))
-  let branches = $derived(
-    [a, b].map((n) =>
-      n
-        .ancestors()
-        .slice(0, n.depth - lca.depth)
-        .reverse(),
-    ),
-  )
+  import { chain, query, message, command, type Taxon } from './lib/taxa'
+  import Command from './Command.svelte'
+  let {
+    a,
+    second = $bindable(),
+    focus,
+    back,
+  }: { a: Taxon; second: string; focus: (id: string) => void; back: () => void } = $props()
+  let swap = $state(false)
+  let result = $state.raw<{ path: Taxon[]; up: number; redirect?: string }>()
+  let error = $state('')
+  let args = $derived(swap ? { id: second, to: a.taxid } : { id: a.taxid, to: second })
+  $effect(() => {
+    result = undefined
+    error = ''
+    if (!second) return
+    const request = new AbortController()
+    const signal = request.signal
+    Promise.all([chain('path', args, signal), query<{ up: number }>('compare', args, signal)])
+      .then(([path, r]) => {
+        const current = swap ? path[0]! : path.at(-1)!
+        if (!signal.aborted)
+          result = {
+            path,
+            up: r.data.up,
+            redirect:
+              second !== String(current.taxid)
+                ? second + ' merged into ' + current.taxid
+                : undefined,
+          }
+      })
+      .catch((e) => {
+        if (!signal.aborted) error = message(e)
+      })
+    return () => request.abort()
+  })
+  function choose(t: Taxon) {
+    focus(String(t.taxid))
+    back()
+  }
 </script>
 
 <div class="compare">
-  <div class="pickers">
-    {#each [a, b] as end, i (i)}
-      <label class:right={i === 1}>
-        <span class="eyebrow">Taxon {i ? 'B' : 'A'} · {end.id}</span>
-        <select
-          aria-label={i ? 'Taxon B' : 'Taxon A'}
-          value={end.id}
-          onchange={(e) => {
-            const n = taxa.find((t) => t.id === e.currentTarget.value)!
-            if (i) b = n
-            else a = n
-          }}
-        >
-          {#each taxa as n (n.id)}<option value={n.id}>{n.data.name}</option>{/each}
-        </select>
-      </label>
-      {#if !i}<button
-          class="swap"
-          aria-label="Swap taxa"
-          onclick={() => {
-            ;[a, b] = [b, a]
-          }}
-        >
-          <ArrowLeftRight size={20} />
-        </button>{/if}
-    {/each}
-  </div>
-  <div class="fork">
-    <div class="ancestor" aria-live="polite">
-      <span class="eyebrow">{a === b ? 'Same taxon' : 'Lowest common ancestor'}</span>
-      <h1>{lca.data.name}</h1>
-      <small>{lca.data.rank} · {lca.id}</small>
+  {#if result}
+    {@const path = result.path}
+    {@const lca = path[result.up]!}
+    {@const branches = [path.slice(0, result.up).reverse(), path.slice(result.up + 1)]}
+    <div class="pickers">
+      <button onclick={() => choose(path[0]!)}>A · {path[0]!.name}</button>
+      <button class="swap" aria-label="Swap taxa" onclick={() => (swap = !swap)}>
+        <ArrowLeftRight size={20} />
+      </button>
+      <button onclick={() => choose(path.at(-1)!)}>B · {path.at(-1)!.name}</button>
     </div>
-    <div class="arms">
-      {#each branches as arm, i (i)}
-        <div class:right={i === 1}>
-          {#if arm.length}
-            <svg viewBox="0 0 300 90" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M300 0 C300 58 0 25 0 90" vector-effect="non-scaling-stroke" />
-            </svg>
-            {#each arm as n (n.id)}
-              <button
-                onclick={() => {
-                  if (i) b = n
-                  else a = n
-                }}
-                title={'Use as taxon ' + (i ? 'B' : 'A')}
-              >
-                <span>{n.data.name}</span><small>{n.data.rank} · {n.id}</small>
-              </button>
-            {/each}
-          {:else}<p>{i ? 'B' : 'A'} is the shared ancestor</p>{/if}
-        </div>
-      {/each}
+    {#if result.redirect}<p class="warning">{result.redirect}</p>{/if}
+    <div class="fork">
+      <div class="ancestor" aria-live="polite">
+        <span class="eyebrow">{path.length === 1 ? 'Same taxon' : 'Lowest common ancestor'}</span>
+        <h1>{lca.name}</h1>
+        <small>{lca.rank} · {lca.taxid}</small>
+      </div>
+      <div class="arms">
+        {#each branches as arm, i (i)}
+          <div class:right={i === 1}>
+            {#if arm.length}
+              <svg viewBox="0 0 300 90" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M300 0 C300 58 0 25 0 90" vector-effect="non-scaling-stroke" />
+              </svg>
+              {#each arm as n (n.taxid)}
+                <button onclick={() => choose(n)} title="Focus in living tree">
+                  <span>{n.name}</span><small>{n.rank} · {n.taxid}</small>
+                </button>
+              {/each}
+            {:else}<p>{i ? 'B' : 'A'} is the shared ancestor</p>{/if}
+          </div>
+        {/each}
+      </div>
     </div>
-  </div>
-  <div class="summary panel">
-    <span>{branches[0].length} up</span>
-    <h2>{path.length - 1} {path.length === 2 ? 'edge' : 'edges'}</h2>
-    <span>{branches[1].length} down</span>
-  </div>
-  <small>From A to B · {path.length} {path.length === 1 ? 'node' : 'nodes'} on the path</small>
+    <div class="summary panel">
+      <span>{branches[0].length} up</span>
+      <h2>{path.length - 1} {path.length === 2 ? 'edge' : 'edges'}</h2>
+      <span>{branches[1].length} down</span>
+    </div>
+    <small>From A to B · {path.length} {path.length === 1 ? 'node' : 'nodes'} on the path</small>
+    <div class="line">
+      <Command text={command('compare', args)} label="Copy comparison" /><Command
+        text={command('path', { ...args, limit: 1000, offset: 0 })}
+        label="Copy path"
+      />
+    </div>
+  {:else if error}<p role="alert">{error}</p>
+  {:else if !second}<div class="fork">
+      <div class="eyebrow">Compare with</div>
+      <h1>{a.name}</h1>
+      <p>Use “Find second taxon” above to trace the path to another taxon.</p>
+    </div>
+  {:else}<p>Computing shared ancestry…</p>{/if}
 </div>
 
 <style>
@@ -86,11 +106,20 @@
     overflow: auto;
     padding: 4vh 5vw;
     background:
-      radial-gradient(ellipse at bottom left, #ebddff, transparent 65%),
-      radial-gradient(ellipse at bottom right, #fce1d6, transparent 60%);
+      radial-gradient(ellipse at bottom left, #273458, transparent 65%),
+      radial-gradient(ellipse at bottom right, #392e38, transparent 60%);
     display: flex;
     flex-direction: column;
     align-items: center;
+  }
+  .line {
+    margin: 18px 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .pickers button {
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
   .pickers {
     display: grid;
@@ -98,20 +127,6 @@
     align-items: center;
     gap: 2vw;
     width: min(100%, 900px);
-  }
-  label {
-    display: grid;
-    text-align: left;
-    gap: 6px;
-    min-width: 0;
-  }
-  select {
-    font: italic 26px var(--serif);
-    width: 100%;
-    padding: 10px;
-    border: 1px solid var(--rule);
-    border-radius: 12px;
-    background: var(--paper);
   }
   .swap {
     border-radius: 50%;
@@ -142,8 +157,8 @@
     min-width: 0;
   }
   .right {
-    --accent: #a44223;
-    --tint: #ffd9c6;
+    --accent: #ffbd97;
+    --tint: #593b3a;
   }
   svg {
     display: block;
@@ -216,7 +231,6 @@
     margin-bottom: 10px;
   }
   @media (max-width: 650px) {
-    select,
     button span {
       font-size: 20px;
     }

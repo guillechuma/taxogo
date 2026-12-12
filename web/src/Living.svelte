@@ -1,195 +1,246 @@
 <script lang="ts">
   import { hierarchy, tree } from 'd3-hierarchy'
-  import {
-    Plus,
-    Minus,
-    Maximize,
-    Scan,
-    GitCompare,
-    ChevronRight,
-    ArrowUpLeft,
-  } from '@lucide/svelte'
+  import { Plus, Minus, Maximize, ChevronLeft, ChevronRight } from '@lucide/svelte'
   import * as Map from './lib/viewport'
-  import { byID, short, type Taxon } from './lib/taxa'
-
+  import { short, query, message, command, type Reply, type Taxon } from './lib/taxa'
+  import Command from './Command.svelte'
+  import { onDestroy } from 'svelte'
   let {
+    root,
+    pages = $bindable(),
     selected,
-    select,
-    compare,
-  }: { selected: Taxon; select: (n: Taxon) => void; compare: () => void } = $props()
-  const initial = byID(207598)
-  let root = $state.raw(initial)
-  let open = $state.raw<Taxon[]>([initial, ...initial.children!])
+    inspect,
+    focus,
+  }: {
+    root: Taxon
+    pages: Pages
+    selected: Taxon
+    inspect: (n: Taxon) => void
+    focus: (id: string) => void
+  } = $props()
+  type Pages = Record<number, Reply<Taxon[]>>
   let width = $state(1100),
     height = $state(550)
-  let generation = $state(0)
   let board: HTMLDivElement
-  $effect(() => {
-    const id = selected.id
-    const node = layout.find((n) => n.data.id === id)
-    if (!node) return
-    const frame = requestAnimationFrame(() => {
-      board.querySelector('.frame')?.dispatchEvent(new Event('follow-selection'))
-    })
-    return () => cancelAnimationFrame(frame)
-  })
   let hover = $state.raw<Taxon>()
-  let path = $derived((hover ?? selected).ancestors())
+  let pending = $state.raw<Taxon>()
+  let failure = $state(''),
+    retryOffset = 0
+  let request: AbortController | undefined
+  onDestroy(() => request?.abort())
   let layout = $derived.by(() => {
-    const h = hierarchy(root, (n) => (open.includes(n) ? n.children : undefined))
-    const w = Math.max(790, width - 100)
-    const end = 255
-    const dx = Math.max(240, Math.min(390, (w - end) / Math.max(1, h.height)))
-    const dy = Math.max(height - 60, h.leaves().length * 51)
+    const h = hierarchy(root, (n) => pages[n.taxid]?.data)
+    const dx = Math.max(265, Math.min(394, (width - 345) / Math.max(1, h.height)))
+    const dy = Math.max(height - 82, h.leaves().length * 49)
     const t = tree<Taxon>()
       .size([dy, dx * h.height])
       .separation((a, b) => (a.parent === b.parent ? 1 : 1.55))(h)
-    const start = Math.max(32, (width - end - dx * h.height) / 2)
+    const start = Math.max(36, (width - 255 - dx * h.height) / 2)
     for (const n of t.descendants()) {
       n.y += start
-      n.x += 42
+      n.x += 46
     }
     return t
   })
-  function focus(n: Taxon) {
-    root = n
-    open = [n, ...(n.children ?? [])]
-    select(n)
-    generation++
+  let path = $derived(
+    layout
+      .find((n) => n.data.taxid === (hover ?? selected).taxid)
+      ?.ancestors()
+      .map((n) => n.data.taxid) ?? [],
+  )
+  let parent = $derived(layout.find((n) => n.data.taxid === selected.taxid)?.parent?.data)
+  let group = $derived(pages[selected.taxid] ? selected : (parent ?? root))
+  let page = $derived(pages[group.taxid]?.page)
+  $effect(() => {
+    if (!width || !height || !layout.find((n) => n.data.taxid === selected.taxid)) return
+    const frame = requestAnimationFrame(() =>
+      board.querySelector('.frame')?.dispatchEvent(new Event('follow-selection')),
+    )
+    return () => cancelAnimationFrame(frame)
+  })
+  function prune(n: Taxon) {
+    const keep = { ...pages }
+    for (const item of layout.find((p) => p.data.taxid === n.taxid)?.descendants() ?? [])
+      delete keep[item.data.taxid]
+    return keep
   }
-  function toggle(n: Taxon) {
-    select(n)
-    open = open.includes(n) ? open.filter((v) => v !== n) : [...open, n]
+  async function expand(n: Taxon, offset = 0) {
+    request?.abort()
+    const controller = (request = new AbortController())
+    pending = n
+    failure = ''
+    retryOffset = offset
+    try {
+      const keep = prune(n)
+      if (Object.keys(keep).length >= 20)
+        throw Error('Collapse a branch or focus this taxon before expanding another page.')
+      const next = await query<Taxon[]>(
+        'children',
+        { id: n.taxid, limit: 50, offset },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      pages = { ...keep, [n.taxid]: next }
+      inspect(n)
+    } catch (e) {
+      if (!controller.signal.aborted) failure = message(e)
+    } finally {
+      if (!controller.signal.aborted && !failure) pending = undefined
+    }
+  }
+  function pick(n: Taxon) {
+    request?.abort()
+    pending = undefined
+    failure = ''
+    inspect(n)
   }
   $effect(() => {
-    const chain = selected.ancestors()
-    if (!chain.includes(root)) {
-      root = selected.parent ?? selected
-      open = [root]
-      generation++
-    } else if (chain.slice(1, chain.indexOf(root) + 1).some((n) => !open.includes(n))) {
-      open = [...new Set([...open, ...chain.slice(1, chain.indexOf(root) + 1)])]
+    if (!width) {
+      request?.abort()
+      pending = undefined
+      failure = ''
     }
   })
+  function toggle(n: Taxon) {
+    if (!pages[n.taxid]) {
+      expand(n)
+      return
+    }
+    request?.abort()
+    failure = ''
+    pending = undefined
+    pages = prune(n)
+    inspect(n)
+  }
 </script>
 
 <div class="living">
-  <div class="crumb line">
-    {#each root.ancestors().reverse() as n (n.id)}
-      {#if n.parent}<ChevronRight size={14} />{/if}
-      <button onclick={() => focus(n)}>{short(n, 20)}</button>
-    {/each}
-  </div>
   <div class="board" bind:this={board} bind:clientWidth={width} bind:clientHeight={height}>
-    {#key generation}
-      <Map.Root>
-        <Map.Frame class="frame" aria-label="Pan and zoom taxonomy">
-          <Map.World class="world">
-            <svg aria-hidden="true" width="100%" height="100%">
-              {#each layout.links() as { source: s, target: t } (t.data.id)}
-                <path
-                  class:lit={path.includes(t.data)}
-                  d={'M' +
-                    s.y +
-                    ' ' +
-                    s.x +
-                    ' C' +
-                    (s.y + (t.y - s.y) * 0.65) +
-                    ' ' +
-                    s.x +
-                    ' ' +
-                    (t.y - (t.y - s.y) * 0.55) +
-                    ' ' +
-                    t.x +
-                    ' ' +
-                    t.y +
-                    ' ' +
-                    t.x}
-                />
-              {/each}
-            </svg>
-            {#each layout.descendants() as p (p.data.id)}
-              {@const n = p.data}
-              <div
-                class="node"
-                class:branch={!!p.children}
-                class:picked={selected === n}
-                style:left={p.y + 'px'}
-                style:top={p.x + 'px'}
-              >
-                <button
-                  class="point"
-                  aria-label={!n.children
-                    ? 'Leaf ' + n.data.name
-                    : (p.children ? 'Collapse ' : 'Expand ') + n.data.name}
-                  disabled={!n.children}
-                  aria-expanded={n.children ? !!p.children : undefined}
-                  onclick={() => toggle(n)}
-                >
-                  {#if p.children}<Minus size={13} />{:else if n.children}<Plus size={13} />{/if}
-                </button>
-                <button
-                  class="name"
-                  aria-label={'Inspect ' + n.data.name}
-                  aria-pressed={selected === n}
-                  title={n.data.name}
-                  onmouseenter={() => (hover = n)}
-                  onmouseleave={() => (hover = undefined)}
-                  onclick={() => select(n)}
-                >
-                  {short(n, 24)}
-                  <span class="extra">{n.data.rank} · {n.id}</span>
-                  {#if !p.children && n.children}<small>{n.data.child_count}</small>{/if}
-                </button>
-              </div>
+    <Map.Root>
+      <Map.Frame class="frame" aria-label="Pan and zoom taxonomy">
+        <Map.World class="world">
+          <svg aria-hidden="true" width="100%" height="100%">
+            {#each layout.links() as { source: s, target: t } (t.data.taxid)}
+              <path
+                class:lit={path.includes(t.data.taxid)}
+                d={'M' +
+                  s.y +
+                  ' ' +
+                  s.x +
+                  ' C' +
+                  (s.y + (t.y - s.y) * 0.65) +
+                  ' ' +
+                  s.x +
+                  ' ' +
+                  (t.y - (t.y - s.y) * 0.55) +
+                  ' ' +
+                  t.x +
+                  ' ' +
+                  t.y +
+                  ' ' +
+                  t.x}
+              />
             {/each}
-          </Map.World>
-        </Map.Frame>
-        <div class="tools panel">
-          <Map.Minus aria-label="Zoom out"><Minus size={17} /></Map.Minus>
-          <Map.Plus aria-label="Zoom in"><Plus size={17} /></Map.Plus>
-          <Map.Reset aria-label="Reset camera"><Maximize size={16} /></Map.Reset>
-        </div>
-      </Map.Root>
-    {/key}
+          </svg>
+          {#each layout.descendants() as p (p.data.taxid)}
+            {@const n = p.data}
+            <div
+              class="node"
+              class:branch={!!p.children}
+              class:species={n.rank === 'species' || n.rank === 'subspecies'}
+              class:picked={selected.taxid === n.taxid}
+              style:left={p.y + 'px'}
+              style:top={p.x + 'px'}
+            >
+              <button
+                class="point"
+                aria-label={!n.child_count
+                  ? 'Leaf ' + n.name
+                  : (p.children ? 'Collapse ' : 'Expand ') + n.name}
+                disabled={!n.child_count}
+                aria-expanded={n.child_count ? !!p.children : undefined}
+                onclick={() => toggle(n)}
+              >
+                {#if pending === n && !failure}…{:else if p.children}<Minus
+                    size={13}
+                  />{:else if n.child_count}<Plus size={13} />{/if}
+              </button>
+              <button
+                class="name"
+                aria-label={'Inspect ' + n.name}
+                aria-pressed={selected.taxid === n.taxid}
+                title={n.name}
+                onmouseenter={() => (hover = n)}
+                onmouseleave={() => (hover = undefined)}
+                onclick={() => pick(n)}
+              >
+                {short(n, 24)}
+                <span class="extra">{n.rank} · {n.taxid}</span>
+                {#if !p.children && n.child_count}<small>{n.child_count}</small>{/if}
+              </button>
+            </div>
+          {/each}
+        </Map.World>
+      </Map.Frame>
+      <div class="tools panel">
+        <Map.Minus aria-label="Zoom out"><Minus size={17} /></Map.Minus>
+        <Map.Plus aria-label="Zoom in"><Plus size={17} /></Map.Plus>
+        <Map.Reset aria-label="Reset camera"><Maximize size={16} /></Map.Reset>
+      </div>
+    </Map.Root>
   </div>
-  <div class="dock panel">
-    <div aria-live="polite">
+  {#if failure && pending}
+    <div class="notice panel" role="alert">
+      {pending.name} · {failure}<button onclick={() => expand(pending!, retryOffset)}>
+        Retry
+      </button><button onclick={() => focus(String(pending!.taxid))}>Focus</button>
+    </div>
+  {/if}
+  {#if page}
+    <div class="paging line">
+      {#if page.offset > 0}<button
+          aria-label="Previous children"
+          onclick={() => expand(group, page!.offset - 50)}
+        >
+          <ChevronLeft size={16} /> Previous
+        </button>{/if}
       <small>
-        {selected.data.rank} · TaxID {selected.id} · {selected.data.child_count}
-        {selected.data.child_count === 1 ? 'child' : 'children'}
+        {short(group, 20)} · {page.offset + 1}–{page.offset + page.returned} of {group.child_count} direct
+        children
       </small>
-      <h2>{selected.data.name}</h2>
+      {#if page.next_offset !== null}<button
+          aria-label="Next children"
+          onclick={() => expand(group, page!.next_offset!)}
+        >
+          Next <ChevronRight size={16} />
+        </button>{/if}
+      <Command
+        text={command('children', { id: group.taxid, limit: 50, offset: page.offset })}
+        label="Copy query"
+      />
     </div>
-    <div class="line">
-      {#if selected === root && root.parent}
-        <button class="pill" onclick={() => focus(root.parent!)}>
-          <ArrowUpLeft size={16} />Parent
-        </button>
-      {:else}
-        <button class="pill" onclick={() => focus(selected)}><Scan size={16} />Focus</button>
-      {/if}
-      <button class="pill primary" onclick={compare}><GitCompare size={16} />Compare</button>
-    </div>
-  </div>
+  {:else if !root.child_count}<small class="paging">No direct children in this snapshot</small>{/if}
 </div>
 
 <style>
   .living {
     height: 100%;
     display: grid;
-    grid-template-rows: 48px minmax(0, 1fr) auto;
-    background: radial-gradient(#62796b24 0.85px, transparent 1px) center/19px 19px;
+    grid-template-rows: minmax(0, 1fr) auto;
   }
-  .crumb {
-    padding: 10px 3vw 0;
-    color: var(--mute);
-    font-size: 13px;
-    overflow: auto;
-    white-space: nowrap;
+  .paging {
+    justify-self: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 6px;
+    max-width: 96vw;
   }
-  .crumb button:last-child {
-    color: var(--ink);
+  .paging :global(.pill) {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+  .species .name {
+    font-style: italic;
   }
   .board {
     position: relative;
@@ -212,7 +263,7 @@
   }
   path {
     fill: none;
-    stroke: #9cb7a8;
+    stroke: #4b7779;
     stroke-width: 1.7;
     transition: stroke 0.25s;
   }
@@ -238,7 +289,7 @@
     border-radius: 8px;
     background: var(--bg);
     padding: 4px 8px;
-    font: italic 23px/1.1 var(--serif);
+    font: 23px/1.1 var(--serif);
   }
   .extra {
     display: none;
@@ -256,9 +307,7 @@
   :global([data-detail='close']) .extra {
     display: block;
   }
-    :global([data-detail='far'])
-    .node:not(.branch, .picked)
-    .name:not(:focus-visible, :hover) {
+  :global([data-detail='far']) .node:not(.branch, .picked) .name:not(:focus-visible, :hover) {
     opacity: 0;
   }
   .branch .name {
@@ -278,9 +327,10 @@
   .branch .point,
   .picked .name {
     background: var(--accent);
-    color: white;
+    color: var(--inverse);
   }
   .point:disabled {
+    opacity: 1;
     background: var(--accent);
     transform: scale(0.38);
     cursor: default;
@@ -301,7 +351,7 @@
   .tools {
     position: absolute;
     right: 3vw;
-    top: -37px;
+    top: -47px;
     display: flex;
     padding: 3px;
     border-radius: 13px;
@@ -309,29 +359,5 @@
   .tools :global(button) {
     height: 34px;
     width: 36px;
-  }
-  .dock {
-    display: flex;
-    gap: 26px;
-    align-items: center;
-    justify-content: space-between;
-    margin: 10px auto 22px;
-    padding: 14px 20px;
-    max-width: min(94vw, 740px);
-  }
-  @media (max-width: 700px) {
-    .dock {
-      gap: 9px;
-      flex-direction: column;
-      text-align: center;
-      padding: 10px;
-      margin-bottom: 12px;
-    }
-    .crumb {
-      max-width: calc(100vw - 130px);
-    }
-    h2 {
-      font-size: 24px;
-    }
   }
 </style>

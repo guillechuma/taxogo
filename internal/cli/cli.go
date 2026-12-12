@@ -164,6 +164,7 @@ func (s *session) command() *cobra.Command {
 		}
 		return nil
 	}
+	queries = append(queries, s.serveCommand())
 	root.AddCommand(queries...)
 	s.addDatabaseCommands(root, queries...)
 	return root
