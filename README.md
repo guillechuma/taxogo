@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports `init --from`, `db info`, `get`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports `init --from`, `db info`, `get`, `search`, `resolve`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Import an NCBI snapshot
 
@@ -19,6 +19,23 @@ export TAXOGO_DB="$HOME/.taxogo"
 Allow several GB of temporary disk space. The importer validates the hierarchy and historical IDs before publishing a read-only index. The snapshot ID is the SHA-256 digest of the compressed file. Keep the archive for reproducibility. Repeating the same import returns the installed snapshot. For a different archive, select a fresh directory with `--db DIR`. Running `init` without a source reports an existing snapshot. Automatic download is planned.
 
 To run the optional full-archive integration test, set `TAXOGO_TEST_ARCHIVE` to an absolute archive path and run `go test -count=1 -timeout 15m -v -run TestFullArchive ./internal/importer`.
+
+## Find a taxon by name
+
+Use `search` to explore candidates. Results include the winning spelling and name class for each distinct TaxID. Exact matches come first. Use `--exact` to exclude prefixes.
+
+```sh
+./taxogo search "Homo" --rank species --limit 10 --json
+./taxogo search "Homo" --rank species --count --json
+./taxogo search "mouse" --exact --fields taxid,name,rank --json
+./taxogo resolve "mouse" --rank species --json
+./taxogo resolve "Homo sapiens" --name-class "scientific name" --json
+./taxogo schema search --json
+```
+
+For another page, pass the response's `snapshot` to `--snapshot` and `page.next_offset` to `--offset`, keeping the same query and filters. A null next offset ends the search. Counts and deep offsets can take longer than the first page.
+
+Use `resolve` when you need exactly one TaxID. For example, in the tested snapshot, “mouse” matches both the genus *Mus* and the species *Mus musculus*. The unfiltered command exits with status 3 and writes `AMBIGUOUS_NAME` to stderr in JSON mode. Inspect the candidates before narrowing the rank or class. A missing exact match returns `NAME_NOT_FOUND`.
 
 ## Try a small offline demo
 

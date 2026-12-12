@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/guillechuma/taxogo/internal/output"
@@ -47,7 +48,7 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		}
 		d := summary(c)
 		d["arguments"] = strings.Fields(c.Use)[1:]
-		d["requires_db"] = c.Name() == "get" || c.Name() == "info"
+		d["requires_db"] = c.Flags().Lookup("snapshot") != nil
 		d["supports_stdin"] = false
 		d["error_schema"] = errorSchema()
 		options := output.Object{}
@@ -56,12 +57,24 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 				return
 			}
 			opt := output.Object{"type": f.Value.Type(), "description": f.Usage}
-			if f.Name == "json" {
+			switch f.Value.Type() {
+			case "int":
+				opt["type"] = "integer"
+				opt["default"], _ = strconv.Atoi(f.DefValue)
+				opt["minimum"] = 0
+				if f.Name == "limit" {
+					opt["minimum"] = 1
+					opt["maximum"] = 1000
+				}
+			case "bool":
+				opt["type"] = "boolean"
 				opt["default"] = false
-			} else if f.Name == "db" {
-				opt["default"] = "TAXOGO_DB or user cache"
-			} else {
-				opt["default"] = f.DefValue
+			default:
+				if f.Name == "db" {
+					opt["default"] = "TAXOGO_DB or user cache"
+				} else {
+					opt["default"] = f.DefValue
+				}
 			}
 			options["--"+f.Name] = opt
 		}
@@ -78,8 +91,22 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 			}
 			d["error_codes"] = codes
 		}
+		if c.Name() == "search" || c.Name() == "resolve" {
+			search := c.Name() == "search"
+			d["fields"] = output.MatchFields.Schema()
+			d["default_fields"] = strings.Split(output.MatchDefaults, ",")
+			d["success_schema"] = nameSchema(search)
+			codes := []string{"USAGE", "INVALID_FIELD", "INVALID_NAME", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+			if search {
+				options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
+				d["ordering"] = "exact before prefix, scientific names first within each group, then normalized name, class, spelling and TaxID"
+			} else {
+				codes = append(codes, "NAME_NOT_FOUND", "AMBIGUOUS_NAME")
+			}
+			d["error_codes"] = codes
+		}
 		if c.Name() == "get" {
-			d["fields"] = output.FieldSchema()
+			d["fields"] = output.TaxonFields.Schema()
 			d["default_fields"] = strings.Split(output.Defaults, ",")
 			d["success_schema"] = getSchema()
 			d["error_codes"] = []string{"USAGE", "INVALID_FIELD", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
@@ -100,13 +127,21 @@ func getSchema() output.Object {
 		"properties": output.Object{
 			"schema_version": output.Object{"const": 1},
 			"snapshot":       output.Object{"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
-			"data":           output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": output.FieldSchema()},
+			"data":           output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": output.TaxonFields.Schema()},
 			"redirect":       output.Object{"type": "object", "required": []string{"from", "to"}, "properties": output.Object{"from": output.Object{"type": "integer"}, "to": output.Object{"type": "integer"}}},
 		},
 	}
 }
 
 func errorSchema() output.Object {
+	candidate := output.Object{"type": "object", "required": []string{"taxid", "name"},
+		"properties": output.Object{"taxid": output.Object{"type": "integer"}, "name": output.Object{"type": "string"}}}
+	ambiguity := output.Object{"type": "object", "required": []string{"candidates", "has_more"},
+		"properties": output.Object{
+			"candidates": output.Object{"type": "array", "minItems": 2, "maxItems": 5, "items": candidate},
+			"has_more":   output.Object{"type": "boolean"},
+		}}
+
 	return output.Object{
 		"$schema": "https://json-schema.org/draft/2020-12/schema",
 		"type":    "object", "required": []string{"schema_version", "snapshot", "error"},
@@ -114,6 +149,8 @@ func errorSchema() output.Object {
 			"schema_version": output.Object{"const": 1},
 			"snapshot":       output.Object{"type": []string{"string", "null"}},
 			"error": output.Object{"type": "object", "required": []string{"code", "message", "retryable"},
+				"if":   output.Object{"properties": output.Object{"code": output.Object{"const": "AMBIGUOUS_NAME"}}},
+				"then": output.Object{"required": []string{"details"}, "properties": output.Object{"details": ambiguity}},
 				"properties": output.Object{
 					"code":      output.Object{"type": "string"},
 					"message":   output.Object{"type": "string"},
@@ -142,4 +179,27 @@ func infoSchema() output.Object {
 			"data":           output.Object{"type": "object", "required": keys, "properties": fields},
 		},
 	}
+}
+
+func nameSchema(search bool) output.Object {
+	match := output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": output.MatchFields.Schema()}
+	schema := output.Object{
+		"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+		"required":   []string{"schema_version", "snapshot", "data"},
+		"properties": output.Object{"schema_version": output.Object{"const": 1}, "snapshot": output.Object{"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}, "data": match},
+	}
+	if !search {
+		return schema
+	}
+	nonnegative := output.Object{"type": "integer", "minimum": 0}
+	page := output.Object{"type": "object", "required": []string{"limit", "offset", "returned", "next_offset"},
+		"properties": output.Object{"limit": output.Object{"type": "integer", "minimum": 1, "maximum": 1000}, "offset": nonnegative, "returned": nonnegative, "next_offset": output.Object{"type": []string{"integer", "null"}, "minimum": 0}}}
+	schema["properties"].(output.Object)["data"] = output.Object{"oneOf": []output.Object{
+		{"type": "array", "maxItems": 1000, "items": match},
+		{"type": "object", "required": []string{"count"}, "properties": output.Object{"count": nonnegative}},
+	}}
+	schema["if"] = output.Object{"properties": output.Object{"data": output.Object{"type": "array"}}}
+	schema["then"] = output.Object{"required": []string{"page"}, "properties": output.Object{"page": page}}
+	schema["else"] = output.Object{"not": output.Object{"required": []string{"page"}}}
+	return schema
 }

@@ -57,7 +57,9 @@ func TestCLI(t *testing.T) {
 		return obj
 	}
 	archive := filepath.Join(dir, "taxdump.tar.gz")
-	if err := testfixture.Archive(archive, testfixture.Members()); err != nil {
+	members := testfixture.Members()
+	members["names.dmp"] += "9605\t|\tshared\t|\t\t|\tsynonym\t|\n9606\t|\tshared\t|\t\t|\tsynonym\t|\n"
+	if err := testfixture.Archive(archive, members); err != nil {
 		t.Fatal(err)
 	}
 
@@ -102,6 +104,12 @@ func TestCLI(t *testing.T) {
 		code, args string
 	}{
 		{2, "INVALID_TAXID", "get 01"},
+		{2, "INVALID_FIELD", "get 1 --fields matched_name"},
+		{2, "USAGE", "search Homo --count --limit 10"},
+		{2, "USAGE", "search Homo --offset -1"},
+		{2, "USAGE", "search Homo --limit 1001"},
+		{2, "USAGE", "resolve Homo --limit 1"},
+		{3, "NAME_NOT_FOUND", "resolve Hom"},
 		{2, "INVALID_FIELD", "get 1 --fields name,name"},
 		{2, "INVALID_FIELD", "get 1 --fields missing"},
 		{2, "USAGE", "get 1 --fields rank --fields name"},
@@ -116,6 +124,36 @@ func TestCLI(t *testing.T) {
 			t.Fatalf("%v: %v", tc, obj)
 		}
 	}
+
+	first := decode(run(0, "search", "HOMO", "--limit", "1", "--fields", "taxid,match_type", "--json"))
+	if first["snapshot"] != pin || !reflect.DeepEqual(first["data"], []any{object{"taxid": 9605.0, "match_type": "exact"}}) || first["page"].(object)["next_offset"] != 1.0 {
+		t.Fatal(first)
+	}
+	second := decode(run(0, "search", "Homo", "--limit", "1", "--offset", "1", "--snapshot", pin, "--json"))
+	hit := second["data"].([]any)[0].(object)
+	if hit["taxid"] != 9606.0 || hit["match_type"] != "prefix" || second["page"].(object)["next_offset"] != nil {
+		t.Fatal(second)
+	}
+	empty := decode(run(0, "search", "Hom", "--exact", "--json"))
+	if !reflect.DeepEqual(empty["data"], []any{}) || empty["page"].(object)["returned"] != 0.0 {
+		t.Fatal(empty)
+	}
+	count := decode(run(0, "search", "Homo", "--count", "--rank", "species", "--json"))
+	if count["page"] != nil || count["data"].(object)["count"] != 1.0 {
+		t.Fatal(count)
+	}
+	resolved := decode(run(0, "resolve", "  hUmAn ", "--name-class", "common name", "--fields", "taxid,matched_name", "--json"))
+	if !reflect.DeepEqual(resolved["data"], object{"taxid": 9606.0, "matched_name": "human"}) {
+		t.Fatal(resolved)
+	}
+	ambiguous := decode(run(3, "resolve", "shared", "--json"))["error"].(object)
+	details := ambiguous["details"].(object)
+	if ambiguous["code"] != "AMBIGUOUS_NAME" || details["has_more"] != false || len(details["candidates"].([]any)) != 2 {
+		t.Fatal(ambiguous)
+	}
+	if text := run(0, "resolve", "shared", "--rank", "species", "--fields", "name"); text != "name\tHomo sapiens\n" {
+		t.Fatal(text)
+	}
 	if err := os.Remove(filepath.Join(db, "active")); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +165,15 @@ func TestCLI(t *testing.T) {
 	if schema["snapshot"] != nil || schema["data"].(object)["fields"].(object)["parent"] == nil {
 		t.Fatal(schema)
 	}
+	for _, name := range []string{"search", "resolve"} {
+		d := decode(run(0, "schema", name, "--json"))["data"].(object)
+		if d["requires_db"] != true || d["fields"].(object)["matched_name"] == nil || d["success_schema"] == nil {
+			t.Fatal(d)
+		}
+	}
+	if decode(run(2, "search", "  ", "--json"))["error"].(object)["code"] != "INVALID_NAME" {
+		t.Fatal("expected invalid name")
+	}
 	listing := decode(run(0, "commands", "--json"))
 	var paths []string
 	for _, item := range listing["data"].([]any) {
@@ -136,7 +183,7 @@ func TestCLI(t *testing.T) {
 		}
 		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "commands,db info,get,init,schema,version" {
+	if strings.Join(paths, ",") != "commands,db info,get,init,resolve,schema,search,version" {
 		t.Fatal(paths)
 	}
 

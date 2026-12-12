@@ -38,6 +38,13 @@ var failures = map[error]failure{
 }
 
 func operational(err error) error {
+	var ambiguous *taxonomy.Ambiguous
+	if errors.As(err, &ambiguous) {
+		return &failure{"AMBIGUOUS_NAME", 3, err}
+	}
+	if errors.Is(err, taxonomy.ErrNameNotFound) {
+		return &failure{"NAME_NOT_FOUND", 3, err}
+	}
 	if errors.Is(err, importer.ErrInvalid) {
 		return &failure{"INVALID_DUMP", 4, err}
 	}
@@ -81,7 +88,16 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if s.json {
 		obj := output.Envelope(s.snapshot)
-		obj["error"] = output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
+		problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
+		var ambiguous *taxonomy.Ambiguous
+		if errors.As(f.err, &ambiguous) {
+			candidates := make([]output.Object, 0, len(ambiguous.Items))
+			for _, m := range ambiguous.Items {
+				candidates = append(candidates, output.Object{"taxid": m.ID, "name": m.Name})
+			}
+			problem["details"] = output.Object{"candidates": candidates, "has_more": ambiguous.More}
+		}
+		obj["error"] = problem
 		output.JSON(stderr, obj)
 	} else {
 		fmt.Fprintf(stderr, "%s: %s\n", f.code, f)
@@ -102,7 +118,9 @@ func (s *session) command() *cobra.Command {
 			return s.respond(cmd, output.Object{"version": "dev", "schema_versions": []int{1}}, "taxogo dev (schema 1)\n")
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
-	s.addDatabaseCommands(root, get)
+	search, resolve := s.nameCommand(false), s.nameCommand(true)
+	root.AddCommand(search, resolve)
+	s.addDatabaseCommands(root, get, search, resolve)
 	return root
 }
 
@@ -122,7 +140,7 @@ func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 }
 
 func (s *session) get(cmd *cobra.Command, args []string) error {
-	p, err := output.Select(s.fields)
+	p, err := output.TaxonFields.Select(s.fields)
 	if err != nil {
 		return &failure{"INVALID_FIELD", 2, err}
 	}
@@ -146,7 +164,7 @@ func (s *session) lookup(cmd *cobra.Command, reader taxonomy.Reader, id taxonomy
 	}
 	if s.json {
 		obj := output.Envelope(s.snapshot)
-		obj["data"] = p.Record(t)
+		obj["data"] = p.Record(taxonomy.Match{Taxon: t})
 		if id != t.ID {
 			obj["redirect"] = output.Object{"from": id, "to": t.ID}
 		}
@@ -155,7 +173,7 @@ func (s *session) lookup(cmd *cobra.Command, reader taxonomy.Reader, id taxonomy
 		if id != t.ID {
 			fmt.Fprintf(cmd.ErrOrStderr(), "TaxID %d merged into %d\n", id, t.ID)
 		}
-		err = p.Text(cmd.OutOrStdout(), t)
+		err = p.Text(cmd.OutOrStdout(), taxonomy.Match{Taxon: t})
 	}
 	if err != nil {
 		return operational(err)

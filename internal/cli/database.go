@@ -10,12 +10,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func (s *session) addDatabaseCommands(root, get *cobra.Command) {
+func (s *session) addDatabaseCommands(root *cobra.Command, queries ...*cobra.Command) {
 	db := &cobra.Command{Use: "db", Short: "Inspect installed taxonomy data"}
 	info := &cobra.Command{Use: "info", Short: "Describe the selected snapshot", Args: cobra.NoArgs, RunE: s.info}
 	initCmd := &cobra.Command{Use: "init", Short: "Install a local taxonomy archive", Args: cobra.NoArgs, RunE: s.install}
 	initCmd.Flags().StringVar(&s.from, "from", "", "local taxdump.tar.gz archive")
-	for _, cmd := range []*cobra.Command{get, info, initCmd} {
+	for _, cmd := range append(queries, info, initCmd) {
 		cmd.Flags().StringVar(&s.dir, "db", os.Getenv("TAXOGO_DB"), "database directory")
 		if cmd != initCmd {
 			cmd.Flags().StringVar(&s.pin, "snapshot", "", "pin an installed sha256 digest")
