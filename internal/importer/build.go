@@ -38,6 +38,7 @@ INSERT INTO taxa
  (SELECT count(*) FROM nodes c WHERE c.parent=n.taxid AND c.taxid!=c.parent),n.extra
  FROM tree t JOIN nodes n ON n.taxid=t.id JOIN names s ON s.taxid=n.taxid AND s.class='scientific name';
 CREATE INDEX children ON taxa(parent,taxid);
+CREATE INDEX taxa_by_rank ON taxa(rank,taxid);
 WITH RECURSIVE chain(old_id,target,current_id) AS (
  SELECT r.old_id,r.target,r.target FROM redirects r JOIN taxa t ON t.taxid=r.target
  UNION ALL
