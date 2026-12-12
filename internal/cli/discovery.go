@@ -53,7 +53,7 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		}
 		d := summary(c)
 		d["arguments"] = strings.Fields(c.Use)[1:]
-		d["requires_db"] = c.Flags().Lookup("snapshot") != nil
+		d["requires_db"] = c.Flags().Lookup("snapshot") != nil || commandPath(c) == "db use"
 		d["supports_stdin"] = c.Flags().Lookup("stdin") != nil
 		d["error_schema"] = errorSchema()
 		options := output.Object{}
@@ -89,15 +89,8 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		if c.Flags().Lookup("jsonl") != nil {
 			d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv"}}
 		}
-		if c.Name() == "init" || c.Name() == "info" {
-			d["success_schema"] = infoSchema()
-			codes := []string{"USAGE", "IO_ERROR", "INDEX_CORRUPT", "INDEX_INCOMPATIBLE", "SNAPSHOT_NOT_FOUND"}
-			if c.Name() == "init" {
-				codes = append(codes, "INVALID_DUMP", "DB_BUSY", "SNAPSHOT_CONFLICT")
-			} else {
-				codes = append(codes, "DB_MISSING")
-			}
-			d["error_codes"] = codes
+		if c.Parent().Name() == "db" || c.Name() == "init" || c.Name() == "update" {
+			describeDatabase(c, d)
 		}
 		if c.Name() == "search" || c.Name() == "resolve" {
 			search := c.Name() == "search"
@@ -294,6 +287,40 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 	if c.Flags().Lookup("count") != nil {
 		options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
 		collectionSchema(schema)
+	}
+	d["success_schema"] = schema
+	d["error_codes"] = codes
+}
+
+func describeDatabase(c *cobra.Command, d output.Object) {
+	schema := infoSchema()
+	props := schema["properties"].(output.Object)
+	codes := []string{"USAGE", "IO_ERROR", "INDEX_CORRUPT", "INDEX_INCOMPATIBLE", "SNAPSHOT_NOT_FOUND"}
+	switch c.Name() {
+	case "init", "update":
+		codes = append(codes, "INVALID_DUMP", "DOWNLOAD_FAILED", "DB_BUSY")
+		if c.Name() == "init" {
+			codes = append(codes, "SNAPSHOT_CONFLICT")
+		}
+	case "use":
+		codes = append(codes, "DB_BUSY")
+	case "info":
+		codes = append(codes, "DB_MISSING")
+	case "list":
+		item := props["data"].(output.Object)
+		fields := item["properties"].(output.Object)
+		fields["snapshot"] = props["snapshot"]
+		fields["active"] = output.Object{"type": "boolean"}
+		item["required"] = append(item["required"].([]string), "snapshot", "active")
+		props["snapshot"] = output.Object{"type": []string{"string", "null"}, "pattern": "^sha256:[a-f0-9]{64}$"}
+		props["data"] = output.Object{"type": "array", "items": item}
+		d["ordering"] = "snapshot digest ascending"
+	case "verify":
+		codes = append(codes, "DB_MISSING")
+		props["data"] = output.Object{"type": "object", "required": []string{"valid", "index_digest"}, "properties": output.Object{
+			"valid":        output.Object{"const": true},
+			"index_digest": output.Object{"type": []string{"string", "null"}, "pattern": "^sha256:[a-f0-9]{64}$"},
+		}}
 	}
 	d["success_schema"] = schema
 	d["error_codes"] = codes

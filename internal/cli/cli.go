@@ -50,6 +50,9 @@ func operational(err error) *failure {
 	if errors.Is(err, taxonomy.ErrNameNotFound) {
 		return &failure{"NAME_NOT_FOUND", 3, err}
 	}
+	if errors.Is(err, importer.ErrDownload) {
+		return &failure{"DOWNLOAD_FAILED", 5, err}
+	}
 	if errors.Is(err, importer.ErrInvalid) {
 		return &failure{"INVALID_DUMP", 4, err}
 	}

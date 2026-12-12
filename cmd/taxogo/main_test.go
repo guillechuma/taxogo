@@ -318,6 +318,57 @@ func TestCLI(t *testing.T) {
 	for _, args := range [][]string{{"validate", "0"}, {"random", "--seed", "18446744073709551616"}, {"random", "--rank", ""}, {"stats", "1", "--fields", "bogus"}, {"ranks", "1", "--count", "--limit", "2"}, {"names", "1", "--name-class", ""}} {
 		decode(run(2, append(args, "--json")...))
 	}
+	emptyList := decode(run(0, "db", "list", "--db", filepath.Join(dir, "empty-list"), "--json"))
+	if emptyList["snapshot"] != nil || len(emptyList["data"].([]any)) != 0 {
+		t.Fatal(emptyList)
+	}
+	nextArchive := filepath.Join(dir, "next.tar.gz")
+	members["names.dmp"] = strings.Replace(members["names.dmp"], "Homo sapiens", "Updated name", 1)
+	if err := testfixture.Archive(nextArchive, members); err != nil {
+		t.Fatal(err)
+	}
+	if decode(run(4, "init", "--from", nextArchive, "--json"))["error"].(object)["code"] != "SNAPSHOT_CONFLICT" {
+		t.Fatal("init replaced an active database")
+	}
+	updated := decode(run(0, "update", "--from", nextArchive, "--json"))
+	next := updated["snapshot"].(string)
+	if next == pin || !reflect.DeepEqual(updated, decode(run(0, "update", "--from", nextArchive, "--json"))) {
+		t.Fatal(updated)
+	}
+	snapshots := decode(run(0, "db", "list", "--json"))
+	if snapshots["snapshot"] != next || len(snapshots["data"].([]any)) != 2 {
+		t.Fatal(snapshots)
+	}
+	for _, item := range snapshots["data"].([]any) {
+		row := item.(object)
+		if row["active"] != (row["snapshot"] == next) {
+			t.Fatal(row)
+		}
+	}
+	if got := decode(run(0, "get", "9606", "--json"))["data"].(object)["name"]; got != "Updated name" {
+		t.Fatal(got)
+	}
+	if got := decode(run(0, "get", "9606", "--snapshot", pin, "--json"))["data"].(object)["name"]; got != "Homo sapiens" {
+		t.Fatal(got)
+	}
+	verified := decode(run(0, "db", "verify", "--snapshot", pin, "--json"))
+	if verified["snapshot"] != pin || verified["data"].(object)["valid"] != true || verified["data"].(object)["index_digest"] == nil {
+		t.Fatal(verified)
+	}
+	decode(run(2, "db", "use", "invalid", "--json"))
+	decode(run(4, "db", "use", "sha256:"+strings.Repeat("0", 64), "--json"))
+	if decode(run(0, "db", "info", "--json"))["snapshot"] != next {
+		t.Fatal("failed selection changed active snapshot")
+	}
+	if !reflect.DeepEqual(init, decode(run(0, "db", "use", pin, "--json"))) {
+		t.Fatal("rollback failed")
+	}
+	for _, path := range []string{"update", "db list", "db verify", "db use"} {
+		descriptor := decode(run(0, append(append([]string{"schema"}, strings.Fields(path)...), "--json")...))["data"].(object)
+		if descriptor["success_schema"] == nil || len(descriptor["formats"].([]any)) != 2 {
+			t.Fatal(descriptor)
+		}
+	}
 	if err := os.Remove(filepath.Join(db, "active")); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +423,7 @@ func TestCLI(t *testing.T) {
 		}
 		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,descendants,distance,get,init,lca,lineage,names,parent,path,random,ranks,resolve,schema,search,siblings,stats,validate,version" {
+	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,db list,db use,db verify,descendants,distance,get,init,lca,lineage,names,parent,path,random,ranks,resolve,schema,search,siblings,stats,update,validate,version" {
 		t.Fatal(paths)
 	}
 

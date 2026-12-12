@@ -2,9 +2,19 @@
 
 Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
 
-The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `lca`, `path`, `distance`, `contains`, `compare`, `names`, `validate`, `stats`, `ranks`, `random`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
+Use `commands --json` to discover the implemented commands and formats. Run `schema db verify --json` to inspect a nested command without opening a database.
 
-The snapshot envelope carries the full digest. For both administrative commands the data fields are `source` (archive basename), `imported_at` (UTC RFC 3339), `index_format` (string), and integer `current_count`, `merged_count` and `deleted_count`. The current limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
+## Database lifecycle
+
+Only `init` and `update` may access the network. Both accept `--from PATH` for offline imports. A new download uses HTTPS and checks NCBI’s published MD5 before import. Size limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
+
+- `init` without a source reuses the active snapshot or downloads the standard archive on first use. With a different explicit archive it fails with `SNAPSHOT_CONFLICT` (exit 4).
+- `update` installs and activates the supplied or downloaded snapshot, including on an empty database. Reusing an existing digest preserves its original import time. Earlier indexes stay available.
+- `db list` returns an array in ascending digest order. Each record includes `snapshot`, `active` and the snapshot info fields. The top-level snapshot is the active ID or null. An empty installation returns an empty array.
+- `db use SNAPSHOT` requires the full SHA-256 ID. It checks the stored index digest before switching. For legacy files it runs full verification instead. No archive is downloaded.
+- `db verify [--snapshot ID]` checks the SQLite file digest when present, SQLite integrity, foreign keys, metadata counts, root count, depth, child counts and scientific names. Success returns `{"valid":true,"index_digest":"sha256:…"}` in `data`. Legacy indexes without a stored checksum return null for `index_digest`. Corruption produces `INDEX_CORRUPT` (exit 4). Verification does not repair or change the selection.
+
+The top-level snapshot ID hashes the original compressed bytes. The index checksum covers the generated file. `init`, `update`, `db use` and `db info` return `source` (archive basename or NCBI URL), `imported_at` (UTC RFC 3339), `index_format` (string) and integer `current_count`, `merged_count` and `deleted_count`. Concurrent writers return `DB_BUSY` (exit 5). A download or transfer checksum failure returns `DOWNLOAD_FAILED` (exit 5). Errors before activation preserve the previous selection.
 
 ## Calling convention
 
@@ -19,7 +29,11 @@ The snapshot envelope carries the full digest. For both administrative commands 
 
 | Invocation | Result | Meaning |
 | --- | --- | --- |
-| `init [--from PATH]` | Snapshot info | Import a local taxdump.tar.gz. Automatic downloads are planned. Repeating init with an installed active snapshot and no source returns its info. An explicit different source requires a fresh database directory in v0.1. |
+| `init [--from PATH]` | Snapshot info | Initialize the database or reuse the active snapshot. |
+| `update [--from PATH]` | Snapshot info | Install and activate a snapshot, retaining previous ones. |
+| `db list` | Snapshot array | List installed snapshots and the active selection. |
+| `db use SNAPSHOT` | Snapshot info | Check and activate a previously installed snapshot. |
+| `db verify` | Verification result | Check the selected index offline. |
 | `db info` | Snapshot info | Report snapshot, source, import time in UTC, index format and counts of current, merged and deleted IDs. |
 | `version` | Version info | Report binary and contract versions. |
 | `commands` | Command descriptors | List implemented command paths, short descriptions and supported formats in path order. |
@@ -43,7 +57,7 @@ The snapshot envelope carries the full digest. For both administrative commands 
 | `ranks TAXID` | Page of rank counts | Frequency of each raw rank in the inclusive subtree. |
 | `random` | One taxon | Sample a current TaxID uniformly, optionally filtering by rank. |
 
-Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
+Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries, `db info` and `db verify` accept a snapshot pin. Storage options have no effect on discovery.
 
 ### Identity before traversal
 
@@ -190,4 +204,4 @@ Build these from the same identity and traversal operations. Each extension need
 | Primitive | Semantics |
 | --- | --- |
 | `tree ID` | Include the starting node and render a depth-limited subtree. |
-| `update`, `db list`, `serve` | Install a new snapshot, inspect available pins or open a local visualization. |
+| `serve` | Open a local visualization. |

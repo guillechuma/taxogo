@@ -2,23 +2,44 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation, taxonomic relationships and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
-## Import an NCBI snapshot
+## Get started
 
-Download the standard [taxdump.tar.gz](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz) and keep it compressed. From the repository root, run the following with Go 1.24.3 or later.
+From the repository root, build with Go 1.24.3 or later. Allow several GB of temporary space for the first import and enough disk space for each snapshot you keep.
 
 ```sh
 go build -o ./taxogo ./cmd/taxogo
 export TAXOGO_DB="$HOME/.taxogo"
-./taxogo init --from /path/to/taxdump.tar.gz --json
+./taxogo init --json
 ./taxogo db info --json
 ./taxogo get 9606 --fields taxid,name,rank,parent,depth,child_count --json
 ```
 
-Allow several GB of temporary disk space. The importer validates the hierarchy and historical IDs before publishing a read-only index. The snapshot ID is the SHA-256 digest of the compressed file. Keep the archive for reproducibility. Repeating the same import returns the installed snapshot. For a different archive, select a fresh directory with `--db DIR`. Running `init` without a source reports an existing snapshot. Automatic download is planned.
+On first use, `init` downloads the [NCBI taxdump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz), checks the transfer against NCBI’s published checksum and builds a read-only SQLite index. Later calls reuse the active snapshot offline. To start from an existing compressed archive, use `./taxogo init --from /path/to/taxdump.tar.gz`.
 
-To run the optional full-archive integration test, set `TAXOGO_TEST_ARCHIVE` to an absolute archive path and run `go test -count=1 -timeout 15m -v -run TestFullArchive ./internal/importer`.
+## Manage snapshots
+
+```sh
+./taxogo update --json
+./taxogo db list
+./taxogo db verify --json
+```
+
+`update` downloads the current archive, or reads a local one with `--from PATH`. It activates the new snapshot after validation and retains earlier indexes. An unchanged archive reuses its index. Queries already running keep their original snapshot.
+
+To return to an earlier version, copy its full `sha256:…` ID from `db list`. The star marks the active snapshot. For example, with `jq` installed, these commands capture the current ID, update, compare against the original snapshot, then restore it.
+
+```sh
+previous=$(./taxogo db info --json | jq -r .snapshot)
+./taxogo update
+./taxogo get 9606 --snapshot "$previous" --json
+./taxogo db use "$previous"
+```
+
+`--snapshot` applies to one invocation. `db use` changes the default. `db verify` checks the active or pinned database offline and can take several minutes for a full index. Snapshot IDs identify the compressed archive. The separate `index_digest` covers the built SQLite file and is null for older indexes without a checksum. TaxoGo removes downloaded archives after import. Keep your own archive if you need to rebuild a specific snapshot.
+
+Run `go test ./...` for offline tests. To exercise a live download and full verification in a temporary directory, run `TAXOGO_TEST_DOWNLOAD=1 go test -count=1 -timeout 25m -v -run TestNCBIDownload ./internal/importer`. For an offline import test, set `TAXOGO_TEST_ARCHIVE` to an absolute archive path and use `-run TestFullArchive`.
 
 ## Find a taxon by name
 
@@ -138,8 +159,8 @@ For a table, select columns in output order with `--fields`. TSV includes a head
 
 | Stage | Capabilities |
 | --- | --- |
-| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches and recover from errors |
-| Operations and integration | Snapshot updates and selection, richer discovery, an agent skill, performance tuning and distribution |
+| Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches and recover from errors |
+| Operations and integration | Richer discovery, an agent skill, performance tuning and distribution |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 
 The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
