@@ -15,6 +15,7 @@ import (
 )
 
 type session struct {
+	sample                   output.Object
 	json, jsonl, tsv, stdin  bool
 	dir, pin, snapshot, from string
 	redirect                 output.Object
@@ -30,6 +31,7 @@ type failure struct {
 func (f *failure) Error() string { return f.err.Error() }
 
 var failures = map[error]failure{
+	taxonomy.ErrNoMatch:     {"NO_MATCH", 3, taxonomy.ErrNoMatch},
 	taxonomy.ErrHierarchy:   {"INDEX_CORRUPT", 4, taxonomy.ErrHierarchy},
 	taxonomy.ErrInvalid:     {"INVALID_TAXID", 2, taxonomy.ErrInvalid},
 	taxonomy.ErrDeleted:     {"DELETED_TAXID", 3, taxonomy.ErrDeleted},
@@ -120,6 +122,7 @@ func (s *session) command() *cobra.Command {
 		queries = append(queries, s.taxonCommand(spec))
 	}
 	queries = append(queries, s.relationshipCommands()...)
+	queries = append(queries, s.inspectionCommands()...)
 	for _, cmd := range queries {
 		if cmd.Name() == "get" || cmd.Name() == "resolve" {
 			cmd.Example = "  taxogo " + cmd.Name() + " --stdin --jsonl < operands.txt"
@@ -165,6 +168,9 @@ func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 
 func (s *session) envelope() output.Object {
 	obj := output.Envelope(s.snapshot)
+	if s.sample != nil {
+		obj["sample"] = s.sample
+	}
 	if len(s.redirects) > 0 {
 		obj["redirects"] = s.redirects
 	}

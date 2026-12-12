@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/guillechuma/taxogo/internal/output"
-	"github.com/guillechuma/taxogo/internal/taxonomy"
 	"github.com/spf13/cobra"
 )
 
@@ -18,8 +17,8 @@ type pageOptions struct {
 func (o *pageOptions) bind(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.IntVar(&o.limit, "limit", 50, "page size (1–1000)")
-	f.IntVar(&o.offset, "offset", 0, "number of distinct taxa to skip")
-	f.BoolVar(&o.count, "count", false, "count all matching taxa instead of returning a page")
+	f.IntVar(&o.offset, "offset", 0, "number of records to skip")
+	f.BoolVar(&o.count, "count", false, "count all matching records instead of returning a page")
 }
 
 func (o pageOptions) validate(cmd *cobra.Command) error {
@@ -34,15 +33,15 @@ func (o pageOptions) validate(cmd *cobra.Command) error {
 	return nil
 }
 
-func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.Matches, limit, offset int) error {
+func page[T any](s *session, cmd *cobra.Command, p output.Columns[T], items []T, more bool, limit, offset int) error {
 	var next *int
-	if result.More {
-		n := offset + len(result.Items)
+	if more {
+		n := offset + len(items)
 		next = &n
 	}
 	if s.json || s.jsonl {
-		rows := make([]output.Object, 0, len(result.Items))
-		for _, m := range result.Items {
+		rows := make([]output.Object, 0, len(items))
+		for _, m := range items {
 			rows = append(rows, p.Record(m))
 		}
 		obj := s.envelope()
@@ -57,10 +56,10 @@ func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.
 		if next != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "More results available with --offset %d\n", *next)
 		}
-		return writeTSV(cmd, p, result.Items)
+		return writeTSV(cmd, p, items)
 	}
 	var b strings.Builder
-	for i, m := range result.Items {
+	for i, m := range items {
 		if i > 0 {
 			b.WriteByte('\n')
 		}

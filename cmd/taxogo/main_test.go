@@ -270,6 +270,54 @@ func TestCLI(t *testing.T) {
 			t.Fatal(problem)
 		}
 	}
+	names := decode(run(0, "names", "101", "--limit", "1", "--fields", "name,name_class", "--jsonl"))
+	if !reflect.DeepEqual(names["data"], []any{object{"name": "Homo sapiens", "name_class": "scientific name"}}) || names["page"].(object)["next_offset"] != 1.0 || names["redirect"] == nil {
+		t.Fatal(names)
+	}
+	if got := run(0, "names", "9606", "--name-class", "common name", "--count"); got != "1\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "names", "9606", "--name-class", "missing", "--fields", "name", "--tsv"); got != "name\n" {
+		t.Fatal(got)
+	}
+	for id, status := range map[string]string{"101": "merged", "102": "deleted", "9606": "current", "999": "unknown"} {
+		obj := decode(run(0, "validate", id, "--json"))
+		v := obj["data"].(object)
+		if v["status"] != status || (v["current_taxid"] == nil) != (status == "deleted" || status == "unknown") {
+			t.Fatal(obj)
+		}
+		if id == "101" && (v["taxid"] != 101.0 || v["current_taxid"] != 9606.0 || obj["redirect"] == nil) {
+			t.Fatal(obj)
+		}
+	}
+	if got := run(0, "validate", "102", "--tsv"); got != "taxid\tstatus\tcurrent_taxid\n102\tdeleted\t\\N\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "stats", "9605", "--fields", "subtree_size,descendant_count,species_count,height", "--tsv"); got != "subtree_size\tdescendant_count\tspecies_count\theight\n2\t1\t1\t1\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "ranks", "1", "--count"); got != "3\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "ranks", "1", "--offset", "1", "--limit", "1", "--json"); decode(got)["page"].(object)["next_offset"] != 2.0 {
+		t.Fatal(got)
+	}
+	seeded := decode(run(0, "random", "--seed", "42", "--json"))
+	if seeded["sample"].(object)["algorithm"] != "pcg-taxid-v1" || seeded["data"].(object)["taxid"] != 9606.0 {
+		t.Fatal(seeded)
+	}
+	sample := decode(run(0, "random", "--rank", "species", "--json"))
+	seed := sample["sample"].(object)["seed"].(string)
+	replay := decode(run(0, "random", "--rank", "species", "--seed", seed, "--snapshot", pin, "--jsonl"))
+	if !reflect.DeepEqual(sample, replay) || sample["data"].(object)["taxid"] != 9606.0 {
+		t.Fatal(sample, replay)
+	}
+	if decode(run(3, "random", "--rank", "missing", "--json"))["error"].(object)["code"] != "NO_MATCH" {
+		t.Fatal("missing rank")
+	}
+	for _, args := range [][]string{{"validate", "0"}, {"random", "--seed", "18446744073709551616"}, {"random", "--rank", ""}, {"stats", "1", "--fields", "bogus"}, {"ranks", "1", "--count", "--limit", "2"}, {"names", "1", "--name-class", ""}} {
+		decode(run(2, append(args, "--json")...))
+	}
 	if err := os.Remove(filepath.Join(db, "active")); err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +357,12 @@ func TestCLI(t *testing.T) {
 			t.Fatal(d)
 		}
 	}
+	for cmd, field := range map[string]string{"names": "unique_name", "validate": "current_taxid", "stats": "height", "ranks": "count", "random": "taxid"} {
+		d := decode(run(0, "schema", cmd, "--json"))["data"].(object)
+		if d["fields"].(object)[field] == nil || d["requires_db"] != true || d["success_schema"] == nil || len(d["formats"].([]any)) != 4 {
+			t.Fatal(d)
+		}
+	}
 	listing := decode(run(0, "commands", "--json"))
 	var paths []string
 	for _, item := range listing["data"].([]any) {
@@ -318,7 +372,7 @@ func TestCLI(t *testing.T) {
 		}
 		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,descendants,distance,get,init,lca,lineage,parent,path,resolve,schema,search,siblings,version" {
+	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,descendants,distance,get,init,lca,lineage,names,parent,path,random,ranks,resolve,schema,search,siblings,stats,validate,version" {
 		t.Fatal(paths)
 	}
 

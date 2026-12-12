@@ -74,6 +74,12 @@ Use a binary prefix range over normalized text. Treat user punctuation literally
 
 Compute depths and direct child counts during import. Leave descendant and rank aggregates on demand until profiling supports materialization. Later metadata fields should distinguish raw division and genetic code values from effective inherited values. Record inheritance flags and source ancestors. Provide names as a separate collection so a normal lookup stays small.
 
+### Sampling and subtree summaries
+
+For `pcg-taxid-v1`, initialize Go’s `math/rand/v2` PCG with the input seed and zero. Draw one zero-based ordinal with `Int64N` over the eligible population ordered by numeric TaxID. This gives each current record equal weight even when identifiers are sparse.
+
+New indexes store one checkpoint per 1,024 records for the whole population and each raw rank. Each checkpoint stores the starting ordinal and TaxID, block size, leaf count and maximum depth. A draw seeks to the nearest preceding checkpoint and skips at most 1,023 records. Root statistics aggregate the per-rank blocks. Other subtrees use a recursive query. The checkpoint table and rank index are optional format-1 accelerators. Older snapshots compute the same values directly.
+
 ## Import and snapshot lifecycle
 
 1. **Select input.** Only explicit initialization or a future update may download. Use HTTPS with cancellation, finite timeouts and size limits. A local archive works offline. Hash the exact compressed bytes with SHA-256. A digest identifies the input and does not authenticate its publisher.

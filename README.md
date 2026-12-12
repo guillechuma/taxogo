@@ -70,6 +70,24 @@ In the tested snapshot, the path from *Homo sapiens* to *Pan troglodytes* passes
 
 `contains A B` is true if A is B or an ancestor of B. A false result still exits successfully. For the full comparison vocabulary and merged-ID handling, see the [relationship contract](docs/cli.md#relationships).
 
+## Inspect names, ID history and subtree composition
+
+```sh
+./taxogo names 9606 --fields name,name_class --tsv
+./taxogo validate 9606 --json
+./taxogo stats 9443 --json
+./taxogo ranks 9443 --limit 5 --json
+./taxogo random --rank species --seed 42 --json
+```
+
+`names` lists individual NCBI name records. Narrow them with an exact label such as `--name-class "scientific name"`. Use `validate` to distinguish current, merged, deleted and unknown TaxIDs. All four states are valid answers. A merged record includes the replacement in `current_taxid`.
+
+`stats` and `ranks` include the starting node. For example, the tested snapshot contains 1,308 taxa in the Primates subtree, including 1,307 descendants and 854 nodes at species rank. Leaf counts describe nodes with no children, regardless of rank.
+
+`random` draws one current TaxID with equal probability among eligible IDs. Omit the seed to generate one. To reproduce a draw, pass the same `--snapshot`, `--seed` and optional `--rank`. JSON records the seed as a decimal string to preserve all 64 bits. Text and TSV report the seed on stderr.
+
+New imports include a rank index and a small table of sampling offsets. Existing snapshots work without migration. To add the acceleration data to an older snapshot, import its original archive into a fresh `--db` directory.
+
 ## Try a small offline demo
 
 Run from the repository root with Go 1.24.3 or later. The first build may download Go modules. The demo creates a new temporary directory and leaves your existing database untouched.
@@ -120,8 +138,7 @@ For a table, select columns in output order with `--fields`. TSV includes a head
 
 | Stage | Capabilities |
 | --- | --- |
-| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate and compare taxa, count results, discover schemas, process batches and recover from errors |
-| Deeper exploration | Name lists, ID validation and subtree statistics |
+| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches and recover from errors |
 | Operations and integration | Snapshot updates and selection, richer discovery, an agent skill, performance tuning and distribution |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/guillechuma/taxogo/internal/output"
@@ -79,15 +78,9 @@ func (s *session) taxon(cmd *cobra.Command, args []string, o taxonOptions) error
 	}
 	defer db.Close()
 	s.snapshot = db.Snapshot
-	t, err := db.Lookup(ctx, id)
+	t, err := s.canonical(cmd, db, id)
 	if err != nil {
-		return operational(err)
-	}
-	if id != t.ID {
-		s.redirect = output.Object{"from": id, "to": t.ID}
-		if !s.json && !s.jsonl {
-			fmt.Fprintf(cmd.ErrOrStderr(), "TaxID %d merged into %d\n", id, t.ID)
-		}
+		return err
 	}
 	switch cmd.Name() {
 	case "get", "parent":
@@ -166,7 +159,7 @@ func (s *session) taxonPage(cmd *cobra.Command, p output.Projection, o taxonOpti
 	for i, item := range items {
 		result.Items[i].Taxon = item
 	}
-	return s.page(cmd, p, result, o.limit, o.offset)
+	return page(s, cmd, p, result.Items, result.More, o.limit, o.offset)
 }
 
 func (s *session) chainPage(cmd *cobra.Command, p output.Projection, o taxonOptions, chain []taxonomy.Taxon) error {

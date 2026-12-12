@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/guillechuma/taxogo/internal/output"
+	"github.com/guillechuma/taxogo/internal/storage"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -112,7 +113,7 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 			}
 			d["error_codes"] = codes
 		}
-		if c.Name() == "get" || c.Name() == "parent" || c.Annotations["ordering"] != "" || c.Annotations["relationship"] != "" {
+		if c.Flags().Lookup("jsonl") != nil && c.Name() != "search" && c.Name() != "resolve" {
 			describeTaxonQuery(c, d, options)
 		}
 		if c.Flags().Lookup("stdin") != nil {
@@ -251,13 +252,32 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		d["default_fields"] = strings.Split(fields.DefValue, ",")
 	}
 	switch c.Name() {
+	case "names":
+		d["fields"] = output.NameFields.Schema()
+		d["ordering"] = "scientific names first, then class, normalized name, spelling and unique name"
+	case "ranks":
+		d["fields"] = output.RankFields.Schema()
+		d["ordering"] = "count descending, then rank ascending"
+	case "stats":
+		d["fields"] = output.StatsFields.Schema()
+	case "validate":
+		fields := output.ValidationFields.Schema()
+		fields["status"].(output.Object)["enum"] = []string{"current", "merged", "deleted", "unknown"}
+		d["fields"] = fields
+		codes = []string{"USAGE", "INVALID_FIELD", "INVALID_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+	case "random":
+		delete(props, "redirect")
+		codes = []string{"USAGE", "INVALID_FIELD", "NO_MATCH", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+		props["sample"] = output.Object{"type": "object", "required": []string{"algorithm", "seed"}, "properties": output.Object{
+			"algorithm": output.Object{"const": storage.SamplingAlgorithm}, "seed": output.Object{"type": "string", "pattern": "^[0-9]+$"}, "rank": output.Object{"type": "string"},
+		}}
+		schema["required"] = []string{"schema_version", "snapshot", "data", "sample"}
 	case "parent":
 		props["data"].(output.Object)["type"] = []string{"object", "null"}
 	case "compare":
 		fields := output.ComparisonFields.Schema()
 		fields["relationship"].(output.Object)["enum"] = []string{"same", "ancestor", "descendant", "sibling", "divergent"}
 		d["fields"] = fields
-		props["data"].(output.Object)["properties"] = fields
 	case "distance", "contains":
 		value := output.Object{"type": "integer", "minimum": 0}
 		if c.Name() == "contains" {
@@ -265,9 +285,14 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		}
 		props["data"] = output.Object{"type": "object", "required": []string{c.Name()}, "properties": output.Object{c.Name(): value}}
 	}
+	if fields, ok := d["fields"]; ok {
+		props["data"].(output.Object)["properties"] = fields
+	}
 	if order := c.Annotations["ordering"]; order != "" {
-		options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
 		d["ordering"] = order
+	}
+	if c.Flags().Lookup("count") != nil {
+		options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
 		collectionSchema(schema)
 	}
 	d["success_schema"] = schema

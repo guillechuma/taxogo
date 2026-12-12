@@ -45,13 +45,23 @@ var MatchFields = append(TaxonFields,
 	field[taxonomy.Match]{"match_type", "string", func(m taxonomy.Match) any { return m.Type }},
 )
 
+func (fields Columns[T]) Names() string {
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.name
+	}
+	return strings.Join(names, ",")
+}
+
 func (fields Columns[T]) Schema() Object {
 	props := Object{}
 	for _, f := range fields {
 		props[f.name] = Object{"type": f.kind}
 	}
-	if _, ok := props["parent"]; ok {
-		props["parent"] = Object{"type": []string{"integer", "null"}}
+	for _, key := range []string{"parent", "current_taxid"} {
+		if _, ok := props[key]; ok {
+			props[key] = Object{"type": []string{"integer", "null"}}
+		}
 	}
 	return props
 }

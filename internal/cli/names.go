@@ -82,7 +82,7 @@ func (s *session) names(cmd *cobra.Command, args []string, o nameOptions, resolv
 	if err != nil {
 		return operational(err)
 	}
-	return s.page(cmd, p, matches, o.limit, o.offset)
+	return page(s, cmd, p, matches.Items, matches.More, o.limit, o.offset)
 }
 
 func setName(q *taxonomy.NameQuery, name string) error {

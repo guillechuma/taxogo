@@ -2,7 +2,7 @@
 
 Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
 
-The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `lca`, `path`, `distance`, `contains`, `compare`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
+The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `lca`, `path`, `distance`, `contains`, `compare`, `names`, `validate`, `stats`, `ranks`, `random`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
 
 The snapshot envelope carries the full digest. For both administrative commands the data fields are `source` (archive basename), `imported_at` (UTC RFC 3339), `index_format` (string), and integer `current_count`, `merged_count` and `deleted_count`. The current limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
 
@@ -37,6 +37,11 @@ The snapshot envelope carries the full digest. For both administrative commands 
 | `distance A B` | Integer in `data.distance` | Parent–child edge count. |
 | `contains A B` | Boolean in `data.contains` | Whether A is B or an ancestor of B. |
 | `compare A B` | One comparison | Canonical endpoints, relationship, shared ancestor and distances. |
+| `names TAXID` | Page of names | Original name records for one canonical taxon. |
+| `validate TAXID` | ID state | Inspect the requested ID without losing its historical state. |
+| `stats TAXID` | Subtree summary | Counts and height including the starting node. |
+| `ranks TAXID` | Page of rank counts | Frequency of each raw rank in the inclusive subtree. |
+| `random` | One taxon | Sample a current TaxID uniformly, optionally filtering by rank. |
 
 Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
 
@@ -92,9 +97,19 @@ Every operand is a TaxID in the same snapshot. Merged inputs are resolved before
 
 The relationship describes A relative to B. It is `same` for identical canonical IDs, `ancestor` if A is strictly above B, `descendant` if A is strictly below B, `sibling` if distinct taxa share a direct parent, and `divergent` for all other pairs.
 
+### Inspection and sampling
+
+All five commands support field selection. The following lists give their default fields in output order.
+
+- `names` returns `taxid,name,name_class,unique_name`. The ID is canonical. Preserve original spelling and an empty unique-name column as an empty string. Filter by exact `--name-class`. Put scientific names first, then sort by class, normalized name, spelling and unique name. Preserve each source row. `--count` counts matching name records.
+- `validate` returns `taxid,status,current_taxid`. The first ID is always the requested one. Status is `current`, `merged`, `deleted` or `unknown`. The last field is the canonical ID for current and merged records and null otherwise. This command reports all four states with exit 0. Malformed IDs still fail with `INVALID_TAXID`.
+- `stats` returns `taxid,name,rank,child_count,subtree_size,descendant_count,leaf_count,species_count,rank_count,height`. The subtree includes the starting taxon, so its size is one greater than the descendant count. Count leaves by absence of children and species by the exact rank label. Height is the maximum edge distance below the input, zero for a leaf.
+- `ranks` returns `rank,count`, sorted by decreasing frequency then ascending raw rank label. Preserve `no rank`. The sum of counts across pages equals subtree size. `--count` returns the number of distinct rank labels.
+- `random` returns the usual taxon fields. An optional exact `--rank` restricts the pool. An empty pool returns `NO_MATCH` with exit 3. Use `--seed` with an unsigned decimal 64-bit integer, including zero. The top-level `sample` object records `algorithm`, `seed` as a decimal string and the optional `rank`. Replay with the same algorithm, snapshot, seed and rank. Text and TSV write the seed and algorithm to stderr.
+
 ### Collections and budgets
 
-`search`, `children`, `siblings`, `descendants`, `path` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Apply filters and deduplication before pagination.
+`search`, `children`, `siblings`, `descendants`, `path`, `lineage`, `names` and `ranks` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Apply filters and any command-specific deduplication before pagination.
 
 Children and siblings sort by numeric TaxID. Lineage follows ancestry from root to input. Descendants sort by increasing generation, then numeric TaxID across each whole generation. A positive `--depth N` on descendants visits at most N generations below the input. Omitted or zero means all generations. The projected `depth` field always measures distance from the root.
 
@@ -154,7 +169,7 @@ Candidates above are synthetic. Branch on codes, never prose. `details` is optio
 | --- | --- | --- |
 | 0 | Complete success, including empty collections | — |
 | 2 | Invalid invocation or operand | `USAGE`, `INVALID_FIELD`, `INVALID_TAXID`, `INVALID_NAME` |
-| 3 | No unique current identity | `UNKNOWN_TAXID`, `DELETED_TAXID`, `NAME_NOT_FOUND`, `AMBIGUOUS_NAME` |
+| 3 | No unique current identity | `UNKNOWN_TAXID`, `DELETED_TAXID`, `NAME_NOT_FOUND`, `AMBIGUOUS_NAME`, `NO_MATCH` |
 | 4 | Dataset unavailable or incompatible | `DB_MISSING`, `SNAPSHOT_NOT_FOUND`, `INDEX_INCOMPATIBLE`, `INVALID_DUMP` |
 | 5 | Operational failure | `IO_ERROR`, `DOWNLOAD_FAILED`, `DB_BUSY` |
 | 6 | Batch completed with one or more item errors, including all failed | Inspect each line |
@@ -174,8 +189,5 @@ Build these from the same identity and traversal operations. Each extension need
 
 | Primitive | Semantics |
 | --- | --- |
-| `names ID`, `validate ID` | Enumerate original spellings and classes, or inspect ID state without hiding redirects. |
 | `tree ID` | Include the starting node and render a depth-limited subtree. |
-| `stats ID`, `ranks ID` | Explicitly scoped subtree counts by raw rank. Reuse `descendants --count` for simple counts. |
-| `random` | Uniform sampling over filtered current IDs, with a recorded seed and algorithm version. |
 | `update`, `db list`, `serve` | Install a new snapshot, inspect available pins or open a local visualization. |
