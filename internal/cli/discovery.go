@@ -8,6 +8,7 @@ import (
 
 	"github.com/guillechuma/taxogo/internal/output"
 	"github.com/guillechuma/taxogo/internal/storage"
+	"github.com/guillechuma/taxogo/internal/taxonomy"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -32,6 +33,9 @@ func summary(c *cobra.Command) output.Object {
 	formats := []string{"text", "json"}
 	if c.Flags().Lookup("jsonl") != nil {
 		formats = append(formats, "jsonl", "tsv")
+	}
+	if c.Flags().Lookup("newick") != nil {
+		formats = append(formats, "newick")
 	}
 	return output.Object{"path": strings.Fields(commandPath(c)), "summary": c.Short, "formats": formats}
 }
@@ -245,6 +249,8 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		d["default_fields"] = strings.Split(fields.DefValue, ",")
 	}
 	switch c.Name() {
+	case "tree":
+		describeTree(d, options, props)
 	case "names":
 		d["fields"] = output.NameFields.Schema()
 		d["ordering"] = "scientific names first, then class, normalized name, spelling and unique name"
@@ -278,7 +284,7 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		}
 		props["data"] = output.Object{"type": "object", "required": []string{c.Name()}, "properties": output.Object{c.Name(): value}}
 	}
-	if fields, ok := d["fields"]; ok {
+	if fields, ok := d["fields"]; ok && c.Name() != "tree" {
 		props["data"].(output.Object)["properties"] = fields
 	}
 	if order := c.Annotations["ordering"]; order != "" {
@@ -324,4 +330,25 @@ func describeDatabase(c *cobra.Command, d output.Object) {
 	}
 	d["success_schema"] = schema
 	d["error_codes"] = codes
+}
+
+func describeTree(d, options, props output.Object) {
+	fields := output.TreeFields.Schema()
+	d["fields"] = fields
+	d["ordering"] = "allocate breadth first in parent order, siblings by ascending TaxID, emit preorder"
+	d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv", "--newick"}}
+	options["--fields"].(output.Object)["requires_one_of"] = []string{"--json", "--jsonl", "--tsv"}
+	options["--depth"].(output.Object)["maximum"] = taxonomy.MaxTreeDepth
+	options["--limit"].(output.Object)["maximum"] = taxonomy.MaxTreeNodes
+	node := output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": fields}
+	props["data"] = output.Object{
+		"type": "object", "required": []string{"root", "depth", "limit", "truncated", "nodes"},
+		"properties": output.Object{
+			"root":      output.Object{"type": "integer", "minimum": 1},
+			"depth":     output.Object{"type": "integer", "minimum": 0, "maximum": taxonomy.MaxTreeDepth},
+			"limit":     output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxTreeNodes},
+			"truncated": output.Object{"type": "boolean"},
+			"nodes":     output.Object{"type": "array", "minItems": 1, "maxItems": taxonomy.MaxTreeNodes, "items": node},
+		},
+	}
 }

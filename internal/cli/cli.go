@@ -135,7 +135,7 @@ func (s *session) command() *cobra.Command {
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
 	search, resolve := s.nameCommand(false), s.nameCommand(true)
-	queries := []*cobra.Command{search, resolve}
+	queries := []*cobra.Command{search, resolve, s.treeCommand()}
 	for _, spec := range navigation {
 		queries = append(queries, s.taxonCommand(spec))
 	}

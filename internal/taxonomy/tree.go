@@ -13,6 +13,13 @@ const (
 
 var ErrTreeBounds = errors.New("tree depth must be 0–64 and limit must be 1–1000")
 
+func ValidateTreeBounds(depth, limit int) error {
+	if depth < 0 || depth > MaxTreeDepth || limit < 1 || limit > MaxTreeNodes {
+		return ErrTreeBounds
+	}
+	return nil
+}
+
 // ChildReader returns the first direct children in ascending TaxID order.
 type ChildReader interface {
 	Children(context.Context, ID, int) ([]Taxon, error)
@@ -54,8 +61,8 @@ func (t Tree) Preorder() iter.Seq[*TreeNode] {
 // Subtree allocates the node budget breadth first, so a deep first branch
 // cannot crowd out the root's other children. Never fetch an entire wide level.
 func Subtree(ctx context.Context, r ChildReader, root Taxon, depth, limit int) (Tree, error) {
-	if depth < 0 || depth > MaxTreeDepth || limit < 1 || limit > MaxTreeNodes {
-		return Tree{}, ErrTreeBounds
+	if err := ValidateTreeBounds(depth, limit); err != nil {
+		return Tree{}, err
 	}
 	tree := Tree{Root: &TreeNode{Taxon: root}}
 	queue := []*TreeNode{tree.Root}

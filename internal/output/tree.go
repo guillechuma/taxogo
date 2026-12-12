@@ -1,0 +1,94 @@
+package output
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/guillechuma/taxogo/internal/taxonomy"
+)
+
+var TreeFields = Columns[*taxonomy.TreeNode]{
+	{"taxid", "integer", func(n *taxonomy.TreeNode) any { return n.ID }},
+	{"parent", "integer", func(n *taxonomy.TreeNode) any {
+		if n.Level == 0 {
+			return nil
+		}
+		return *n.Parent
+	}},
+	{"level", "integer", func(n *taxonomy.TreeNode) any { return n.Level }},
+	{"name", "string", func(n *taxonomy.TreeNode) any { return n.Name }},
+	{"rank", "string", func(n *taxonomy.TreeNode) any { return n.Rank }},
+	{"child_count", "integer", func(n *taxonomy.TreeNode) any { return n.ChildCount }},
+	{"omitted_children", "integer", func(n *taxonomy.TreeNode) any { return n.Omitted() }},
+}
+
+// Keep terminal and Newick labels on one line even for local archives.
+func label(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func TerminalTree(t taxonomy.Tree) string {
+	var b strings.Builder
+	var visit func(*taxonomy.TreeNode, string, string)
+	visit = func(n *taxonomy.TreeNode, prefix, edge string) {
+		fmt.Fprintf(&b, "%s%s%s [%d, %s]", prefix, edge, label(n.Name), n.ID, label(n.Rank))
+		if n.Omitted() > 0 {
+			fmt.Fprintf(&b, " … (+%d)", n.Omitted())
+		}
+		b.WriteByte('\n')
+		switch edge {
+		case "├── ":
+			prefix += "│   "
+		case "└── ":
+			prefix += "    "
+		}
+		for i, c := range n.Children {
+			branch := "├── "
+			if i == len(n.Children)-1 {
+				branch = "└── "
+			}
+			visit(c, prefix, branch)
+		}
+	}
+	visit(t.Root, "", "")
+	return b.String()
+}
+
+// Newick uses quoted labels for both internal and terminal taxa. Comments
+// preserve provenance and cut points without inventing branches or lengths.
+func Newick(t taxonomy.Tree, snapshot string) string {
+	var b strings.Builder
+	var visit func(*taxonomy.TreeNode)
+	visit = func(n *taxonomy.TreeNode) {
+		if len(n.Children) > 0 {
+			b.WriteByte('(')
+			for i, c := range n.Children {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				visit(c)
+			}
+			b.WriteByte(')')
+		}
+		fmt.Fprintf(&b, "'%s|%d'", strings.ReplaceAll(label(n.Name), "'", "''"), n.ID)
+		// Some readers keep just one comment per node.
+		if n == t.Root {
+			fmt.Fprintf(&b, "[snapshot=%s,truncated=%t", snapshot, t.Truncated)
+			if n.Omitted() > 0 {
+				fmt.Fprintf(&b, ",omitted_children=%d", n.Omitted())
+			}
+			b.WriteByte(']')
+		} else if n.Omitted() > 0 {
+			fmt.Fprintf(&b, "[omitted_children=%d]", n.Omitted())
+		}
+	}
+	visit(t.Root)
+	b.WriteString(";\n")
+	return b.String()
+}
