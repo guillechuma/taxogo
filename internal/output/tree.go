@@ -92,3 +92,11 @@ func Newick(t taxonomy.Tree, snapshot string) string {
 	b.WriteString(";\n")
 	return b.String()
 }
+
+func TreeRecord(tree taxonomy.Tree, depth, limit int, fields Columns[*taxonomy.TreeNode]) Object {
+	nodes := make([]Object, 0, tree.Size)
+	for node := range tree.Preorder() {
+		nodes = append(nodes, fields.Record(node))
+	}
+	return Object{"root": tree.Root.ID, "depth": depth, "limit": limit, "truncated": tree.Truncated, "nodes": nodes}
+}

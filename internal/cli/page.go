@@ -34,27 +34,18 @@ func (o pageOptions) validate(cmd *cobra.Command) error {
 }
 
 func page[T any](s *session, cmd *cobra.Command, p output.Columns[T], items []T, more bool, limit, offset int) error {
-	var next *int
-	if more {
-		n := offset + len(items)
-		next = &n
-	}
 	if s.json || s.jsonl {
-		rows := make([]output.Object, 0, len(items))
-		for _, m := range items {
-			rows = append(rows, p.Record(m))
-		}
 		obj := s.envelope()
-		obj["data"] = rows
-		obj["page"] = output.Object{"limit": limit, "offset": offset, "returned": len(rows), "next_offset": next}
+		output.Page(obj, p, items, more, limit, offset)
 		if err := output.JSON(cmd.OutOrStdout(), obj); err != nil {
 			return operational(err)
 		}
 		return nil
 	}
+	next := offset + len(items)
 	if s.tsv {
-		if next != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "More results available with --offset %d\n", *next)
+		if more {
+			fmt.Fprintf(cmd.ErrOrStderr(), "More results available with --offset %d\n", next)
 		}
 		return writeTSV(cmd, p, items)
 	}
@@ -67,8 +58,8 @@ func page[T any](s *session, cmd *cobra.Command, p output.Columns[T], items []T,
 			return operational(err)
 		}
 	}
-	if next != nil {
-		fmt.Fprintf(&b, "\nMore results available with --offset %d\n", *next)
+	if more {
+		fmt.Fprintf(&b, "\nMore results available with --offset %d\n", next)
 	}
 	_, err := fmt.Fprint(cmd.OutOrStdout(), b.String())
 	if err != nil {

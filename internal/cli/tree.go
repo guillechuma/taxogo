@@ -64,11 +64,7 @@ func (s *session) treeCommand() *cobra.Command {
 			}
 			return writeTSV(cmd, p, slices.Collect(tree.Preorder()))
 		case s.json || s.jsonl:
-			nodes := make([]output.Object, 0, tree.Size)
-			for node := range tree.Preorder() {
-				nodes = append(nodes, p.Record(node))
-			}
-			return s.respond(cmd, output.Object{"root": root.ID, "depth": depth, "limit": limit, "truncated": tree.Truncated, "nodes": nodes}, "")
+			return s.respond(cmd, output.TreeRecord(tree, depth, limit, p), "")
 		default:
 			return s.respond(cmd, nil, output.TerminalTree(tree))
 		}

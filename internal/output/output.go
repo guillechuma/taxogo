@@ -117,3 +117,18 @@ func Envelope(snapshot string) Object {
 }
 
 func JSON(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) }
+
+// Page adds the same projected records and continuation metadata to any v1 envelope.
+func Page[T any](obj Object, fields Columns[T], items []T, more bool, limit, offset int) {
+	var next *int
+	if more {
+		n := offset + len(items)
+		next = &n
+	}
+	rows := make([]Object, 0, len(items))
+	for _, m := range items {
+		rows = append(rows, fields.Record(m))
+	}
+	obj["data"] = rows
+	obj["page"] = Object{"limit": limit, "offset": offset, "returned": len(rows), "next_offset": next}
+}
