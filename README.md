@@ -211,6 +211,7 @@ The browser belongs in this repository. It will share the Go query engine and lo
 
 - [CLI contract](docs/cli.md) defines commands, records, ordering, limits, streams, errors and compatibility.
 - [Engine and delivery plan](docs/design.md) covers the domain model, storage, import lifecycle, performance and release tests.
+- [Explorer proposal](docs/explorer.md) describes the planned `taxogo serve` experience, lazy navigation and reproducible exports.
 
 The initial source is the [NCBI Taxonomy dump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/). Results describe that snapshot's classification. A name match alone does not establish biological identity.
 
