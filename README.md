@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships, bounded trees, Newick export and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships, bounded trees, Newick export, a local interactive explorer and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Get started
 
@@ -17,6 +17,19 @@ export TAXOGO_DB="$HOME/.taxogo"
 ```
 
 On first use, `init` downloads the [NCBI taxdump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz), checks the transfer against NCBI’s published checksum and builds a read-only SQLite index. Later calls reuse the active snapshot offline. To start from an existing compressed archive, use `./taxogo init --from /path/to/taxdump.tar.gz`.
+
+## Explore a snapshot in a browser
+
+```sh
+./taxogo serve
+./taxogo serve 207598
+```
+
+Run either command and open the printed URL on this computer. The first starts at the NCBI root. The second opens Homininae in the reference snapshot. Keep the process running while exploring and stop it with Ctrl+C. The single binary includes the interface, fonts and icons. No Node installation or internet connection is needed after import.
+
+In **Living tree**, click a name to inspect it, use + to fetch its children, or choose Focus to move into that branch. Zoom in for ranks and TaxIDs. **Radial atlas** gives a bounded overview of the same classification. **Compare** traces a path from the selected taxon to a second search result. Click the snapshot in the footer for provenance and a pinned launch command.
+
+See the [explorer guide](docs/explorer.md) for paging, cutoffs, exports and automation.
 
 ## Install for agents
 
@@ -203,15 +216,15 @@ With `TAXOGO_DB` pointing to a full snapshot and `./taxogo` built, run `go run .
 | --- | --- |
 | Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, render trees, export Newick, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
 | Operations and integration | Monitor performance and publish releases |
-| Visualization | An optional local browser launched with `taxogo serve` |
+| Visualization | Living tree, radial atlas and comparisons via `taxogo serve` |
 
-The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
+The browser shares the Go query engine and loads small branches on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
 
 ## Design documents
 
 - [CLI contract](docs/cli.md) defines commands, records, ordering, limits, streams, errors and compatibility.
 - [Engine and delivery plan](docs/design.md) covers the domain model, storage, import lifecycle, performance and release tests.
-- [Explorer proposal](docs/explorer.md) describes the planned `taxogo serve` experience, lazy navigation and reproducible exports.
+- [Explorer guide](docs/explorer.md) describes the `taxogo serve` experience, lazy navigation and reproducible exports.
 
 The initial source is the [NCBI Taxonomy dump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/). Results describe that snapshot's classification. A name match alone does not establish biological identity.
 

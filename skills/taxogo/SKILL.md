@@ -42,3 +42,11 @@ taxogo tree 9605 --depth 2 --limit 50 --fields taxid,parent,name,omitted_childre
 - Use `tree` for a connected view. Check `data.truncated` and each node’s `omitted_children` before inferring leaves. Re-root at a cutoff to explore it. For Newick export use `--newick` alone with the pin and bounds.
 - Keep pages small. Follow `page.next_offset` with `--offset` until null, preserving the pin and filters. Use `--count` alone with filters for totals.
 - For batches, use `get` or `resolve` with `--stdin --jsonl` and the pin. Send one plain operand per line. Match responses by 1-based `line`. Exit 6 means some items failed. Retain successes and report individual errors.
+
+## Local visual handoff
+
+For an interactive view requested by the user, discover `schema serve --json`.
+Launch `taxogo serve TAXID --snapshot "$snapshot" --json` as a long-running process.
+Read one readiness line and provide its `data.url` to the user on the same machine.
+Keep the process alive while they explore. Record the pinned launch command
+for replay. Continue to use the CLI directly for machine queries.

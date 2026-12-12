@@ -1,12 +1,12 @@
 # CLI contract
 
-Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
+Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests.
 
 Use `commands --json` to discover the implemented commands and formats. Run `schema db verify --json` to inspect a nested command without opening a database.
 
 ## Database lifecycle
 
-Only `init` and `update` may access the network. Both accept `--from PATH` for offline imports. A new download uses HTTPS and checks NCBI’s published MD5 before import. Size limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
+Only `init` and `update` may download data. The optional explorer accepts loopback connections. Both accept `--from PATH` for offline imports. A new download uses HTTPS and checks NCBI’s published MD5 before import. Size limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
 
 - `init` without a source reuses the active snapshot or downloads the standard archive on first use. With a different explicit archive it fails with `SNAPSHOT_CONFLICT` (exit 4).
 - `update` installs and activates the supplied or downloaded snapshot, including on an empty database. Reusing an existing digest preserves its original import time. Earlier indexes stay available.
@@ -35,6 +35,7 @@ The top-level snapshot ID hashes the original compressed bytes. The index checks
 | `db use SNAPSHOT` | Snapshot info | Check and activate a previously installed snapshot. |
 | `db verify` | Verification result | Check the selected index offline. |
 | `db info` | Snapshot info | Report snapshot, source, import time in UTC, index format and counts of current, merged and deleted IDs. |
+| `serve [TAXID]` | Readiness URL | Browse one immutable snapshot locally until interrupted. |
 | `version` | Version info | Report binary and contract versions. |
 | `commands` | Command descriptors | List implemented command paths, short descriptions and supported formats in path order. |
 | `schema <command path>` | Descriptor | Describe one command, including nested paths such as `schema db info`. |
@@ -58,7 +59,7 @@ The top-level snapshot ID hashes the original compressed bytes. The index checks
 | `ranks TAXID` | Page of rank counts | Frequency of each raw rank in the inclusive subtree. |
 | `random` | One taxon | Sample a current TaxID uniformly, optionally filtering by rank. |
 
-Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries, `db info` and `db verify` accept a snapshot pin. Storage options have no effect on discovery.
+Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries, `serve`, `db info` and `db verify` accept a snapshot pin. Storage options have no effect on discovery.
 
 ### Identity before traversal
 
@@ -219,10 +220,10 @@ One command registry drives parsing, help, projections and discovery. Each descr
 
 Binary, wire contract, snapshot and index format versions evolve independently. Additive optional metadata and new commands are allowed in v1. Consumers ignore unknown metadata and preserve unknown rank labels. Changing defaults, record types, ordering, identity semantics or exit meanings requires a new contract major. Publish migration examples before switching defaults.
 
-## Extensions after v0.1
+## Local explorer
 
-Build these from the same identity and traversal operations. Each extension needs a descriptor and contract tests before release.
+`taxogo serve [TAXID] [--db DIR] [--snapshot ID] [--port N] [--json]` opens one read-only index. The starting ID defaults to 1. Its identity is validated before binding. Only IPv4 loopback (127.0.0.1) is supported. Port 0, the default, selects an available port. An explicit port must be in 1–65535. Bind failures return `IO_ERROR`.
 
-| Primitive | Semantics |
-| --- | --- |
-| `serve` | Open a local visualization. |
+Text mode prints the local URL and a newline. JSON mode emits a single readiness envelope with the full snapshot, optional redirect and a data object containing `url`, `taxid` (requested) and `root` (canonical). Read the first line while the process runs. Waiting for EOF blocks until shutdown. The process opens no browser and has no stdin, JSONL or TSV mode. SIGINT cancels requests and exits with status 130.
+
+The URL points to a running instance. Save the pinned launch command for replay after shutdown. The browser's HTTP requests are private to the bundled interface. Use the CLI for programmatic queries.

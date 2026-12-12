@@ -24,3 +24,19 @@ pin=$(go run ./testdata "$TAXOGO_DB")
     jq -e --arg pin "$pin" '.snapshot == $pin and .data.taxid == 9606'
 # Exercise the benchmark driver without a full dump or a timing threshold.
 go run ./scripts/bench -bin "$bin" -only batch -records 3
+# A copied binary serves its embedded UI without a checkout or Node runtime.
+"$bin" serve 101 --snapshot "$pin" --json > "$testdir/ready" &
+server=$!
+trap 'kill -INT "$server" 2>/dev/null || true; rm -rf "$testdir"' EXIT
+for _ in {1..100}; do
+    if [[ -s "$testdir/ready" ]]; then break; fi
+    sleep 0.1
+done
+url=$(jq -er --arg pin "$pin" 'select(.snapshot == $pin and .data.root == 9606) | .data.url' "$testdir/ready")
+[[ "$url" == http://127.0.0.1:* ]]
+curl --noproxy '*' -fsS --max-time 5 "$url" | grep -q 'TaxoGo'
+curl --noproxy '*' -fsS --max-time 5 -H "X-Taxogo-Snapshot: $pin" "${url%%\?*}api/children?id=9605" |
+    jq -e '.data[0].taxid == 9606'
+kill -INT "$server"
+wait "$server" || [[ $? == 130 ]]
+trap 'rm -rf "$testdir"' EXIT

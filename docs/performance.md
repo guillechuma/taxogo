@@ -72,3 +72,11 @@ For agents, first request a small page and follow the continuation when needed. 
 | One JSONL batch | 100,000 | 2,692.66 ms | 37,137.9 | 11.12 | 25.06 |
 
 For this repeated TaxID, a single batch delivered about 325 times the throughput of individual invocations with similar time to first record. Increasing the stream tenfold added 1.75 MiB to observed peak RSS. Use `get --stdin --fields taxid,name --jsonl` for multiple lookups and inspect each line for errors.
+
+## Explorer interaction timings
+
+On the same reference snapshot, the embedded explorer in headless Chrome 159.0.8154.58 with reduced motion took 32.9 ms median and 33.6 ms p95 to expand Homo under Homininae. A submitted name prefix search for `a` took 33.3 ms median and 33.5 ms p95 for the first 20 matches.
+
+From `web/`, run `node tests/bench.mjs 'URL'` with Chrome and the locked npm dependencies installed. Supply the entire readiness URL from `taxogo serve`. The runner sets the local focus to 207598, discards one warmup per scenario and measures 100 sequential interactions per scenario. Each sample starts at the click and ends one animation frame after the target is observed. These observations include rendering cadence and warm local reads. They do not measure startup, cold storage or physical display latency.
+
+The session made 205 data requests including initial metadata, lineage, children and both warmups, with 400,148 bytes of encoded response bodies. The entry page did not request a subtree count or whole snapshot. Timings are descriptive, outside CI gates.

@@ -26,7 +26,7 @@ All four packages under the CLI are siblings under `internal/`. The diagram show
 - Keep taxonomy values free of SQL, Cobra, HTTP and output tags. Define narrow read interfaces at the consumer, such as ID lookup, ordered child lookup and name matching. Pass context to each potentially blocking operation. Use concrete structs for simple records.
 - Storage implements those reads. Push indexed filtering, ordering and limits into SQL where appropriate. Bind all values. Translate field selections through a closed registry of known expressions. Never interpolate caller-supplied SQL identifiers.
 - Output maps domain results to versioned wire records. Keep projection explicit so zero, false, null and omitted fields remain distinct. Centralize domain error mapping. Wrap underlying errors for diagnosis and test with Go error matching.
-- The importer owns all index writes. Queries use a read-only handle bound to a single snapshot. Future browser and MCP adapters call the same query service directly.
+- The importer owns all index writes. Queries use a read-only handle bound to a single snapshot. The explorer calls the same taxonomy and storage primitives with a long-lived index.
 
 ## Core operations
 
@@ -43,7 +43,7 @@ Start with a small vocabulary. Every operation takes a context and a snapshot-bo
 
 Resolve redirects once at the query boundary. For example, `children OLD` traverses the canonical parent and attaches the original redirect to the page. A stored broken parent is index corruption, never an unknown user ID. Return `INDEX_CORRUPT` (exit 4) and recommend rebuilding.
 
-For a later LCA implementation, compare root-first chains until they diverge. For a path, reverse the first suffix, include the shared ancestor once, then append the second suffix. Distance equals the sum of endpoint depths minus twice the ancestor depth. Compute ranked lineage as a view over the raw chain. Preserve repeated ranks and missing levels without manufacturing ancestors.
+For LCA, compare root-first chains until they diverge. For a path, reverse the first suffix, include the shared ancestor once, then append the second suffix. Distance equals the sum of endpoint depths minus twice the ancestor depth. Compute ranked lineage as a view over the raw chain. Preserve repeated ranks and missing levels without manufacturing ancestors.
 
 ## Source and indexing
 
@@ -124,6 +124,6 @@ Compare these provisional budgets with the [full-snapshot reference measurements
 1. **Walking skeleton.** Implement discovery and a fixture-backed `get` through the real CLI, encoder and SQLite reader. Test null parent, projection, errors and process status.
 2. **Local data.** Implement archive import, validation, snapshot selection, `init` and `db info`. Verify repeatable offline setup before adding downloads.
 3. **First usable release.** Add matching, resolution, lineage, children, paging, batch input and remaining output modes. Run the complete agent workflow and record the full-dump benchmark baseline.
-4. **Relationships.** Add the [extension primitives](cli.md#extensions-after-v01) incrementally, each with a descriptor, examples and regression tests.
+4. **Relationships.** Add the [relationship primitives](cli.md#relationships) incrementally, each with a descriptor, examples and regression tests.
 5. **Operations and integration.** Maintain explicit updates and snapshot listing. Exercise the [agent skill](../skills/taxogo/SKILL.md) against discovery and test [release packages](releases.md) before distribution. Consider MCP only when a client needs it.
-6. **Visualization.** Reuse the bounded tree primitive for terminal output and Newick export. Next embed a lightweight HTML/JS browser in the same binary. Bind to loopback by default, serve read-only queries and load children on demand. Keep layout and rendering out of the domain package. No frontend build or browser process in the ordinary query path.
+6. **Visualization.** Reuse the bounded tree primitive for terminal output and Newick export. Embed the [Svelte explorer](explorer.md) in the same binary. Bind only to loopback, serve read-only queries and load children on demand. Keep layout and rendering out of the domain package. No frontend build or browser process in the ordinary query path.
