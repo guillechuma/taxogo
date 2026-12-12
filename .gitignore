@@ -29,3 +29,6 @@ go.work.sum
 
 # Local release packages
 /dist/
+
+# Project-local UI SDK skill (revision in skills-lock.json)
+/.agents/skills/ui-sdk/
