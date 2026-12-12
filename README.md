@@ -2,9 +2,25 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports `get`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic. Importing a real NCBI dump is still planned.
+**Status — early prototype.** The CLI supports `init --from`, `db info`, `get`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
-## Try it locally
+## Import an NCBI snapshot
+
+Download the standard [taxdump.tar.gz](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz) and keep it compressed. From the repository root, run the following with Go 1.24.3 or later.
+
+```sh
+go build -o ./taxogo ./cmd/taxogo
+export TAXOGO_DB="$HOME/.taxogo"
+./taxogo init --from /path/to/taxdump.tar.gz --json
+./taxogo db info --json
+./taxogo get 9606 --fields taxid,name,rank,parent,depth,child_count --json
+```
+
+Allow several GB of temporary disk space. The importer validates the hierarchy and historical IDs before publishing a read-only index. The snapshot ID is the SHA-256 digest of the compressed file. Keep the archive for reproducibility. Repeating the same import returns the installed snapshot. For a different archive, select a fresh directory with `--db DIR`. Running `init` without a source reports an existing snapshot. Automatic download is planned.
+
+To run the optional full-archive integration test, set `TAXOGO_TEST_ARCHIVE` to an absolute archive path and run `go test -count=1 -timeout 15m -v -run TestFullArchive ./internal/importer`.
+
+## Try a small offline demo
 
 Run from the repository root with Go 1.24.3 or later. The first build may download Go modules. The demo creates a new temporary directory and leaves your existing database untouched.
 
@@ -18,7 +34,7 @@ go run ./testdata "$demo/db"
 "$demo/taxogo" get 1 --db "$demo/db" --fields parent,depth,is_leaf
 ```
 
-The fixture generator prints the SHA-256 ID of its SQL source. Use it with `--snapshot` to pin the query. Try ID `101` for a redirect to `9606` or `102` for a deleted ID. Set `TAXOGO_DB` to the database directory to omit `--db`. Run `go test ./...` for the process-level checks.
+The fixture generator prints the SHA-256 ID of its synthetic archive. Use it with `--snapshot` to pin the query. Try ID `101` for a redirect to `9606` or `102` for a deleted ID. Set `TAXOGO_DB` to the database directory to omit `--db`. Run `go test ./...` for the process-level checks.
 
 ## What makes TaxoGo different?
 

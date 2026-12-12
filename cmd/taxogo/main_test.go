@@ -21,13 +21,6 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	db := filepath.Join(dir, "demo database")
-	pin, err := testfixture.Create(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = testfixture.Create(db); err == nil {
-		t.Fatal("overwrote fixture")
-	}
 	t.Setenv("TAXOGO_DB", db)
 	run := func(status int, args ...string) string {
 		t.Helper()
@@ -63,6 +56,24 @@ func TestCLI(t *testing.T) {
 		}
 		return obj
 	}
+	archive := filepath.Join(dir, "taxdump.tar.gz")
+	if err := testfixture.Archive(archive, testfixture.Members()); err != nil {
+		t.Fatal(err)
+	}
+
+	init := decode(run(0, "init", "--from", archive, "--json"))
+	info := decode(run(0, "db", "info", "--snapshot", init["snapshot"].(string), "--json"))
+	if !reflect.DeepEqual(init, info) || info["data"].(object)["current_count"] != 3.0 {
+		t.Fatal(info)
+	}
+	if !reflect.DeepEqual(init, decode(run(0, "init", "--json"))) {
+		t.Fatal("init changed snapshot")
+	}
+	decode(run(0, "schema", "db", "info", "--json"))
+	if decode(run(0, "get", "101", "--json"))["data"].(object)["taxid"] != 9606.0 {
+		t.Fatal("merged ID")
+	}
+	pin := init["snapshot"].(string)
 	for _, tc := range []struct {
 		id, fields string
 		want       object
@@ -119,9 +130,20 @@ func TestCLI(t *testing.T) {
 	listing := decode(run(0, "commands", "--json"))
 	var paths []string
 	for _, item := range listing["data"].([]any) {
-		paths = append(paths, item.(object)["path"].([]any)[0].(string))
+		var parts []string
+		for _, part := range item.(object)["path"].([]any) {
+			parts = append(parts, part.(string))
+		}
+		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "commands,get,schema,version" {
+	if strings.Join(paths, ",") != "commands,db info,get,init,schema,version" {
 		t.Fatal(paths)
+	}
+
+	if err := os.WriteFile(archive, []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if decode(run(4, "init", "--from", archive, "--db", filepath.Join(dir, "empty"), "--json"))["error"].(object)["code"] != "INVALID_DUMP" {
+		t.Fatal("expected invalid dump")
 	}
 }

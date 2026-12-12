@@ -2,6 +2,10 @@
 
 Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
 
+The implemented subset includes local `init --from`, `db info`, `get`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
+
+The snapshot envelope carries the full digest. For both administrative commands the data fields are `source` (archive basename), `imported_at` (UTC RFC 3339), `index_format` (string), and integer `current_count`, `merged_count` and `deleted_count`. The current limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
+
 ## Calling convention
 
 `taxogo <command> [arguments] [options]`. A name containing spaces is one quoted argument. Options may follow the command in any order. Use `--` before an operand that starts with a dash. No interactive prompts, implicit network access, shell evaluation or automatic reads from a pipe.

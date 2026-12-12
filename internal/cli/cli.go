@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
+	"github.com/guillechuma/taxogo/internal/importer"
 	"github.com/guillechuma/taxogo/internal/output"
 	"github.com/guillechuma/taxogo/internal/storage"
 	"github.com/guillechuma/taxogo/internal/taxonomy"
@@ -15,8 +15,8 @@ import (
 )
 
 type session struct {
-	json                       bool
-	dir, pin, fields, snapshot string
+	json                             bool
+	dir, pin, fields, snapshot, from string
 }
 
 type failure struct {
@@ -38,6 +38,15 @@ var failures = map[error]failure{
 }
 
 func operational(err error) error {
+	if errors.Is(err, importer.ErrInvalid) {
+		return &failure{"INVALID_DUMP", 4, err}
+	}
+	if errors.Is(err, importer.ErrBusy) {
+		return &failure{"DB_BUSY", 5, err}
+	}
+	if errors.Is(err, importer.ErrConflict) {
+		return &failure{"SNAPSHOT_CONFLICT", 4, err}
+	}
 	if f, ok := failures[err]; ok {
 		return &f
 	}
@@ -72,7 +81,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if s.json {
 		obj := output.Envelope(s.snapshot)
-		obj["error"] = output.Object{"code": f.code, "message": f.Error(), "retryable": false}
+		obj["error"] = output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
 		output.JSON(stderr, obj)
 	} else {
 		fmt.Fprintf(stderr, "%s: %s\n", f.code, f)
@@ -85,17 +94,15 @@ func (s *session) command() *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().BoolVar(&s.json, "json", false, "write a versioned JSON response")
 	get := &cobra.Command{Use: "get TAXID", Short: "Look up a current or merged TaxID", Args: cobra.ExactArgs(1), RunE: s.get}
-	get.Flags().StringVar(&s.dir, "db", os.Getenv("TAXOGO_DB"), "database directory")
-	get.Flags().StringVar(&s.pin, "snapshot", "", "pin an installed sha256 digest")
 	get.Flags().StringVar(&s.fields, "fields", output.Defaults, "comma-separated taxon fields")
 	root.AddCommand(get,
 		&cobra.Command{Use: "commands", Short: "List available commands", Args: cobra.NoArgs, RunE: s.commands},
-		&cobra.Command{Use: "schema COMMAND", Short: "Describe an available command", Args: cobra.ExactArgs(1), RunE: s.schema},
+		&cobra.Command{Use: "schema COMMAND [SUBCOMMAND]", Short: "Describe an available command", Args: cobra.RangeArgs(1, 2), RunE: s.schema},
 		&cobra.Command{Use: "version", Short: "Show binary and contract versions", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 			return s.respond(cmd, output.Object{"version": "dev", "schema_versions": []int{1}}, "taxogo dev (schema 1)\n")
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
-	get.Flags().VisitAll(singleUse)
+	s.addDatabaseCommands(root, get)
 	return root
 }
 
@@ -122,9 +129,6 @@ func (s *session) get(cmd *cobra.Command, args []string) error {
 	id, err := taxonomy.ParseID(args[0])
 	if err != nil {
 		return operational(err)
-	}
-	if cmd.Flags().Changed("snapshot") && !storage.ValidSnapshot(s.pin) {
-		return errors.New("expected sha256: followed by 64 lowercase hex digits")
 	}
 	db, err := storage.Open(cmd.Context(), s.dir, s.pin)
 	if err != nil {
