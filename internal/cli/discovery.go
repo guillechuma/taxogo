@@ -105,10 +105,20 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 			}
 			d["error_codes"] = codes
 		}
-		if c.Name() == "get" {
+		if c.Name() == "get" || c.Name() == "parent" || c.Annotations["ordering"] != "" {
 			d["fields"] = output.TaxonFields.Schema()
 			d["default_fields"] = strings.Split(output.Defaults, ",")
-			d["success_schema"] = getSchema()
+			schema := getSchema()
+			props := schema["properties"].(output.Object)
+			if c.Name() == "parent" {
+				props["data"].(output.Object)["type"] = []string{"object", "null"}
+			}
+			if order := c.Annotations["ordering"]; order != "" {
+				options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
+				d["ordering"] = order
+				collectionSchema(schema)
+			}
+			d["success_schema"] = schema
 			d["error_codes"] = []string{"USAGE", "INVALID_FIELD", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
 		}
 		text, err := json.MarshalIndent(d, "", "  ")
@@ -188,18 +198,23 @@ func nameSchema(search bool) output.Object {
 		"required":   []string{"schema_version", "snapshot", "data"},
 		"properties": output.Object{"schema_version": output.Object{"const": 1}, "snapshot": output.Object{"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}, "data": match},
 	}
-	if !search {
-		return schema
+	if search {
+		collectionSchema(schema)
 	}
+	return schema
+}
+
+func collectionSchema(schema output.Object) {
+	props := schema["properties"].(output.Object)
+	match := props["data"]
 	nonnegative := output.Object{"type": "integer", "minimum": 0}
 	page := output.Object{"type": "object", "required": []string{"limit", "offset", "returned", "next_offset"},
 		"properties": output.Object{"limit": output.Object{"type": "integer", "minimum": 1, "maximum": 1000}, "offset": nonnegative, "returned": nonnegative, "next_offset": output.Object{"type": []string{"integer", "null"}, "minimum": 0}}}
-	schema["properties"].(output.Object)["data"] = output.Object{"oneOf": []output.Object{
+	props["data"] = output.Object{"oneOf": []output.Object{
 		{"type": "array", "maxItems": 1000, "items": match},
 		{"type": "object", "required": []string{"count"}, "properties": output.Object{"count": nonnegative}},
 	}}
 	schema["if"] = output.Object{"properties": output.Object{"data": output.Object{"type": "array"}}}
 	schema["then"] = output.Object{"required": []string{"page"}, "properties": output.Object{"page": page}}
 	schema["else"] = output.Object{"not": output.Object{"required": []string{"page"}}}
-	return schema
 }

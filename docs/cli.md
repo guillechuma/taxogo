@@ -2,7 +2,7 @@
 
 Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
 
-The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
+The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
 
 The snapshot envelope carries the full digest. For both administrative commands the data fields are `source` (archive basename), `imported_at` (UTC RFC 3339), `index_format` (string), and integer `current_count`, `merged_count` and `deleted_count`. The current limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
 
@@ -27,10 +27,13 @@ The snapshot envelope carries the full digest. For both administrative commands 
 | `get TAXID` | One taxon | Look up one current or merged identifier. |
 | `search NAME` | Page of matches | Find exact or prefix matches across indexed names. |
 | `resolve NAME` | One match | Require exactly one distinct current TaxID with an exact name match. |
+| `parent TAXID` | One taxon or null | Direct parent. The root returns a successful null result. |
 | `lineage TAXID` | Page of taxa | Walk from root through the requested node, inclusive. |
 | `children TAXID` | Page of taxa | Return immediate children only. A leaf returns an empty page. |
+| `siblings TAXID` | Page of taxa | Other children of the same parent. Exclude the canonical input. The root has no siblings. |
+| `descendants TAXID` | Page of taxa | All nodes below the input, excluding the input itself. |
 
-Administrative and discovery commands support text and JSON. Query commands also support JSONL and TSV. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
+Administrative and discovery commands support text and JSON. JSONL and TSV are planned for query commands. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
 
 ### Identity before traversal
 
@@ -75,7 +78,11 @@ An agent can retry with `search NAME --exact` and inspect lineages or narrow the
 
 ### Collections and budgets
 
-`search`, `children` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Children sort by numeric TaxID. Lineage follows ancestry. Both accept `--rank`, which filters the output after establishing the relationship. Filtering children never skips a generation. Apply filters and deduplication before pagination.
+`search`, `children`, `siblings`, `descendants` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Apply filters and deduplication before pagination.
+
+Children and siblings sort by numeric TaxID. Lineage follows ancestry from root to input. Descendants sort by increasing generation, then numeric TaxID across each whole generation. A positive `--depth N` on descendants visits at most N generations below the input. Omitted or zero means all generations. The projected `depth` field always measures distance from the root.
+
+The `--rank` filter only controls which records are returned. It never prunes a subtree or skips a generation to find a direct child. `descendants ID --depth 1` is equivalent to `children ID`. Keep rank and depth unchanged between pages.
 
 ```json
 {
@@ -92,7 +99,7 @@ This illustrative page assumes more matches. Fetch one extra result to detect co
 
 ## Wire formats
 
-**JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
+**JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects, except that a root parent lookup returns `data: null`. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
 
 **JSON Lines** writes one complete response envelope per input, including a bounded array for a collection. A positional query produces one line. This preserves empty pages and continuation metadata. Batch mode supports `get` and `resolve` in v0.1. Use `--stdin --jsonl` with no positional input. No implicit header, CSV parser or comment syntax.
 
@@ -152,8 +159,7 @@ Build these from the same identity and traversal operations. Each extension need
 | Primitive | Semantics |
 | --- | --- |
 | `names ID`, `validate ID` | Enumerate original spellings and classes, or inspect ID state without hiding redirects. |
-| `parent ID`, `siblings ID` | Root has no parent or siblings. Siblings exclude the canonical input. |
-| `descendants ID`, `tree ID` | Breadth-first by depth then TaxID, explicit depth and page bounds. Descendants exclude self. Tree includes self. Rank filtering never prunes traversal. |
+| `tree ID` | Include the starting node and render a depth-limited subtree. |
 | `lca ID ID…`, `path A B`, `distance A B` | Deepest shared ancestor, inclusive path with the ancestor once, and edge count. Identical IDs have distance zero. Distance describes classification edges, not evolutionary time. |
 | `contains ANCESTOR ID`, `compare A B` | Inclusive ancestry test and a summary built from shared ancestry and distances. |
 | `stats ID`, `ranks ID` | Explicitly scoped subtree counts by raw rank. Reuse `descendants --count` for simple counts. |

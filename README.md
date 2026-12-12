@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports `init --from`, `db info`, `get`, `search`, `resolve`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation and command discovery in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Import an NCBI snapshot
 
@@ -36,6 +36,23 @@ Use `search` to explore candidates. Results include the winning spelling and nam
 For another page, pass the response's `snapshot` to `--snapshot` and `page.next_offset` to `--offset`, keeping the same query and filters. A null next offset ends the search. Counts and deep offsets can take longer than the first page.
 
 Use `resolve` when you need exactly one TaxID. For example, in the tested snapshot, “mouse” matches both the genus *Mus* and the species *Mus musculus*. The unfiltered command exits with status 3 and writes `AMBIGUOUS_NAME` to stderr in JSON mode. Inspect the candidates before narrowing the rank or class. A missing exact match returns `NAME_NOT_FOUND`.
+
+## Navigate the hierarchy
+
+Use a resolved TaxID as the starting point. For example, inspect the lineage of *Homo sapiens*, look up its parent, then compare the direct children of *Homo* with species deeper in its subtree.
+
+```sh
+./taxogo lineage 9606 --fields taxid,name,rank --json
+./taxogo parent 9606 --json
+./taxogo siblings 9606 --fields taxid,name --json
+./taxogo children 9605 --json
+./taxogo descendants 9605 --rank species --depth 2 --json
+./taxogo descendants 9605 --rank species --count --json
+```
+
+Lineage includes the root and input. Descendants exclude the input and appear one generation at a time, sorted by TaxID within each generation. Use `--depth 1` for direct children or omit it to visit every generation. Filtering by rank preserves paths through intermediate nodes.
+
+Collections return up to 50 records by default. Use `--limit`, `--offset` and `--snapshot` for paging. Use `--count` alone with any rank or depth filter to get the full matching count.
 
 ## Try a small offline demo
 

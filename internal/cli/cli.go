@@ -15,8 +15,9 @@ import (
 )
 
 type session struct {
-	json                             bool
-	dir, pin, fields, snapshot, from string
+	json                     bool
+	dir, pin, snapshot, from string
+	redirect                 output.Object
 }
 
 type failure struct {
@@ -28,6 +29,7 @@ type failure struct {
 func (f *failure) Error() string { return f.err.Error() }
 
 var failures = map[error]failure{
+	taxonomy.ErrHierarchy:   {"INDEX_CORRUPT", 4, taxonomy.ErrHierarchy},
 	taxonomy.ErrInvalid:     {"INVALID_TAXID", 2, taxonomy.ErrInvalid},
 	taxonomy.ErrDeleted:     {"DELETED_TAXID", 3, taxonomy.ErrDeleted},
 	taxonomy.ErrUnknown:     {"UNKNOWN_TAXID", 3, taxonomy.ErrUnknown},
@@ -109,9 +111,7 @@ func (s *session) command() *cobra.Command {
 	root := &cobra.Command{Use: "taxogo", Short: "Query a local NCBI taxonomy snapshot", SilenceErrors: true, SilenceUsage: true}
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().BoolVar(&s.json, "json", false, "write a versioned JSON response")
-	get := &cobra.Command{Use: "get TAXID", Short: "Look up a current or merged TaxID", Args: cobra.ExactArgs(1), RunE: s.get}
-	get.Flags().StringVar(&s.fields, "fields", output.Defaults, "comma-separated taxon fields")
-	root.AddCommand(get,
+	root.AddCommand(
 		&cobra.Command{Use: "commands", Short: "List available commands", Args: cobra.NoArgs, RunE: s.commands},
 		&cobra.Command{Use: "schema COMMAND [SUBCOMMAND]", Short: "Describe an available command", Args: cobra.RangeArgs(1, 2), RunE: s.schema},
 		&cobra.Command{Use: "version", Short: "Show binary and contract versions", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
@@ -119,15 +119,19 @@ func (s *session) command() *cobra.Command {
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
 	search, resolve := s.nameCommand(false), s.nameCommand(true)
-	root.AddCommand(search, resolve)
-	s.addDatabaseCommands(root, get, search, resolve)
+	queries := []*cobra.Command{search, resolve}
+	for _, spec := range navigation {
+		queries = append(queries, s.taxonCommand(spec))
+	}
+	root.AddCommand(queries...)
+	s.addDatabaseCommands(root, queries...)
 	return root
 }
 
 func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 	var err error
 	if s.json {
-		obj := output.Envelope(s.snapshot)
+		obj := s.envelope()
 		obj["data"] = data
 		err = output.JSON(cmd.OutOrStdout(), obj)
 	} else {
@@ -139,46 +143,12 @@ func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 	return nil
 }
 
-func (s *session) get(cmd *cobra.Command, args []string) error {
-	p, err := output.TaxonFields.Select(s.fields)
-	if err != nil {
-		return &failure{"INVALID_FIELD", 2, err}
+func (s *session) envelope() output.Object {
+	obj := output.Envelope(s.snapshot)
+	if s.redirect != nil {
+		obj["redirect"] = s.redirect
 	}
-	id, err := taxonomy.ParseID(args[0])
-	if err != nil {
-		return operational(err)
-	}
-	db, err := storage.Open(cmd.Context(), s.dir, s.pin)
-	if err != nil {
-		return operational(err)
-	}
-	defer db.Close()
-	s.snapshot = db.Snapshot
-	return s.lookup(cmd, db, id, p)
-}
-
-func (s *session) lookup(cmd *cobra.Command, reader taxonomy.Reader, id taxonomy.ID, p output.Projection) error {
-	t, err := reader.Lookup(cmd.Context(), id)
-	if err != nil {
-		return operational(err)
-	}
-	if s.json {
-		obj := output.Envelope(s.snapshot)
-		obj["data"] = p.Record(taxonomy.Match{Taxon: t})
-		if id != t.ID {
-			obj["redirect"] = output.Object{"from": id, "to": t.ID}
-		}
-		err = output.JSON(cmd.OutOrStdout(), obj)
-	} else {
-		if id != t.ID {
-			fmt.Fprintf(cmd.ErrOrStderr(), "TaxID %d merged into %d\n", id, t.ID)
-		}
-		err = p.Text(cmd.OutOrStdout(), taxonomy.Match{Taxon: t})
-	}
-	if err != nil {
-		return operational(err)
-	}
-	return nil
+	return obj
 }
 
 type scalar struct {

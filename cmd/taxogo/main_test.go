@@ -183,7 +183,7 @@ func TestCLI(t *testing.T) {
 		}
 		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "commands,db info,get,init,resolve,schema,search,version" {
+	if strings.Join(paths, ",") != "children,commands,db info,descendants,get,init,lineage,parent,resolve,schema,search,siblings,version" {
 		t.Fatal(paths)
 	}
 

@@ -2,8 +2,7 @@ package cli
 
 import (
 	"errors"
-	"fmt"
-	"strings"
+
 	"unicode/utf8"
 
 	"github.com/guillechuma/taxogo/internal/output"
@@ -13,10 +12,9 @@ import (
 )
 
 type nameOptions struct {
-	query         taxonomy.NameQuery
-	fields        string
-	limit, offset int
-	count         bool
+	query  taxonomy.NameQuery
+	fields string
+	pageOptions
 }
 
 func (s *session) nameCommand(resolve bool) *cobra.Command {
@@ -35,9 +33,7 @@ func (s *session) nameCommand(resolve bool) *cobra.Command {
 		c.Use = "search NAME"
 		c.Short = "Find distinct taxa by exact name or prefix"
 		f.BoolVar(&opts.query.Exact, "exact", false, "exclude prefix matches")
-		f.IntVar(&opts.limit, "limit", 50, "page size (1–1000)")
-		f.IntVar(&opts.offset, "offset", 0, "number of distinct taxa to skip")
-		f.BoolVar(&opts.count, "count", false, "count all matching taxa instead of returning a page")
+		opts.bind(c)
 	}
 	return c
 }
@@ -51,11 +47,10 @@ func (s *session) names(cmd *cobra.Command, name string, o nameOptions, resolve 
 	if (f.Changed("rank") && o.query.Rank == "") || (f.Changed("name-class") && o.query.Class == "") {
 		return errors.New("rank and name class cannot be empty")
 	}
-	if !resolve && (o.limit < 1 || o.limit > 1000 || o.offset < 0) {
-		return errors.New("limit must be 1–1000 and offset must be nonnegative")
-	}
-	if o.count && (f.Changed("fields") || f.Changed("limit") || f.Changed("offset")) {
-		return errors.New("--count excludes --fields, --limit and --offset")
+	if !resolve {
+		if err := o.validate(cmd); err != nil {
+			return err
+		}
 	}
 	p, err := output.MatchFields.Select(o.fields)
 	if err != nil {
@@ -73,62 +68,18 @@ func (s *session) names(cmd *cobra.Command, name string, o nameOptions, resolve 
 		if err != nil {
 			return operational(err)
 		}
-		if s.json {
-			return s.respond(cmd, p.Record(m), "")
-		}
-		if err = p.Text(cmd.OutOrStdout(), m); err != nil {
-			return operational(err)
-		}
-		return nil
+		return s.single(cmd, p, m)
 	}
 	if o.count {
 		n, err := db.CountNames(ctx, o.query)
 		if err != nil {
 			return operational(err)
 		}
-		return s.respond(cmd, output.Object{"count": n}, fmt.Sprintln(n))
+		return s.count(cmd, n)
 	}
 	matches, err := db.Search(ctx, o.query, o.limit, o.offset)
 	if err != nil {
 		return operational(err)
 	}
 	return s.page(cmd, p, matches, o.limit, o.offset)
-}
-
-func (s *session) page(cmd *cobra.Command, p output.Projection, result taxonomy.Matches, limit, offset int) error {
-	var next *int
-	if result.More {
-		n := offset + len(result.Items)
-		next = &n
-	}
-	if s.json {
-		rows := make([]output.Object, 0, len(result.Items))
-		for _, m := range result.Items {
-			rows = append(rows, p.Record(m))
-		}
-		obj := output.Envelope(s.snapshot)
-		obj["data"] = rows
-		obj["page"] = output.Object{"limit": limit, "offset": offset, "returned": len(rows), "next_offset": next}
-		if err := output.JSON(cmd.OutOrStdout(), obj); err != nil {
-			return operational(err)
-		}
-		return nil
-	}
-	var b strings.Builder
-	for i, m := range result.Items {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		if err := p.Text(&b, m); err != nil {
-			return operational(err)
-		}
-	}
-	if next != nil {
-		fmt.Fprintf(&b, "\nMore results available with --offset %d\n", *next)
-	}
-	_, err := fmt.Fprint(cmd.OutOrStdout(), b.String())
-	if err != nil {
-		return operational(err)
-	}
-	return nil
 }
