@@ -59,6 +59,21 @@ func (b Branch) query(count bool) (string, []any) {
 }
 
 func (i *Index) CountBranch(ctx context.Context, b Branch) (int64, error) {
+	// Each descendant contributes exactly one incoming edge. Sum the
+	// outgoing edges of internal nodes above the depth limit, keeping
+	// leaves and their names out of the recursive queue.
+	if b.Rank == "" && b.Exclude == 0 && b.Depth != 1 {
+		const edges = `WITH RECURSIVE parents(taxid,depth,child_count,level) AS (
+ SELECT taxid,depth,child_count,0 FROM taxa WHERE taxid=?1 AND child_count>0
+ UNION ALL
+ SELECT t.taxid,t.depth,t.child_count,p.level+1
+ FROM parents p JOIN taxa t ON t.parent=p.taxid
+ WHERE t.child_count>0 AND t.depth=p.depth+1 AND (?2=0 OR p.level+1<?2)
+ ) SELECT coalesce(sum(child_count),0) FROM parents`
+		var n int64
+		err := i.db.QueryRowContext(ctx, edges, b.Parent, b.Depth).Scan(&n)
+		return n, err
+	}
 	query, args := b.query(true)
 	var n int64
 	err := i.db.QueryRowContext(ctx, query, args...).Scan(&n)

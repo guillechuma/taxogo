@@ -49,6 +49,19 @@ func TestNames(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatal(n, err)
 	}
+	for _, tc := range []struct {
+		query taxonomy.NameQuery
+		want  int64
+	}{
+		{taxonomy.NameQuery{Key: "homo", Exact: true}, 2},
+		{taxonomy.NameQuery{Key: "homo", Class: "synonym"}, 3},
+		{taxonomy.NameQuery{Key: "homo", Rank: "species"}, 1},
+		{taxonomy.NameQuery{Key: "homo", Rank: "species", Class: "scientific name", Exact: true}, 0},
+	} {
+		if got, err := db.CountNames(ctx, tc.query); err != nil || got != tc.want {
+			t.Fatalf("%+v: count=%d, want %d, err=%v", tc.query, got, tc.want, err)
+		}
+	}
 	_, err = taxonomy.Resolve(ctx, db, q)
 	var ambiguous *taxonomy.Ambiguous
 	if !errors.As(err, &ambiguous) || len(ambiguous.Items) != 2 || ambiguous.More {

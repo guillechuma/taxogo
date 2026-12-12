@@ -38,6 +38,9 @@ func TestBranchPages(t *testing.T) {
 		want   []taxonomy.ID
 	}{
 		{storage.Branch{Parent: 1}, []taxonomy.ID{2, 9605, 3, 9, 9606, 4, 5}},
+		{storage.Branch{Parent: 1, Depth: 2}, []taxonomy.ID{2, 9605, 3, 9, 9606}},
+		{storage.Branch{Parent: 9605}, []taxonomy.ID{3, 9606, 5}},
+		{storage.Branch{Parent: 9606}, nil},
 		{storage.Branch{Parent: 1, Rank: "species"}, []taxonomy.ID{3, 9606, 4}},
 		{storage.Branch{Parent: 1, Rank: "species", Depth: 2}, []taxonomy.ID{3, 9606}},
 		{storage.Branch{Parent: 1, Rank: "species", Depth: 1}, nil},

@@ -9,7 +9,7 @@ import (
 // Under SQLite BINARY collation the byte immediately after the final
 // prefix byte gives an exclusive upper bound, even for multibyte names.
 func nameFilter(q taxonomy.NameQuery, excludeExact bool) (string, []any) {
-	const base = " FROM names n JOIN taxa t ON t.taxid=n.taxid WHERE n.normalized "
+	const base = " WHERE n.normalized "
 	where := base + "= ?"
 	args := []any{q.Key}
 	if !q.Exact {
@@ -35,8 +35,14 @@ func nameFilter(q taxonomy.NameQuery, excludeExact bool) (string, []any) {
 
 func (i *Index) CountNames(ctx context.Context, q taxonomy.NameQuery) (int64, error) {
 	where, args := nameFilter(q, false)
+	// Every name references a current TaxID. Only rank needs the taxa table.
+	// Without a class filter the normalized_names index covers the entire count.
+	from := " FROM names n"
+	if q.Rank != "" {
+		from += " JOIN taxa t ON t.taxid=n.taxid"
+	}
 	var n int64
-	err := i.db.QueryRowContext(ctx, "SELECT count(DISTINCT n.taxid)"+where, args...).Scan(&n)
+	err := i.db.QueryRowContext(ctx, "SELECT count(DISTINCT n.taxid)"+from+where, args...).Scan(&n)
 	return n, err
 }
 
@@ -55,7 +61,6 @@ func (i *Index) Search(ctx context.Context, q taxonomy.NameQuery, limit, offset 
 		kind := "exact"
 		if !exact {
 			kind = "prefix"
-
 		}
 		for _, scientific := range []bool{true, false} {
 			if q.Class != "" && (q.Class == "scientific name") != scientific {
@@ -65,7 +70,7 @@ func (i *Index) Search(ctx context.Context, q taxonomy.NameQuery, limit, offset 
 			if !scientific {
 				class = " AND n.class!='scientific name'"
 			}
-			rows, err := i.db.QueryContext(ctx, `SELECT t.taxid,t.name,t.rank,t.parent,t.depth,t.child_count,n.spelling,n.class`+
+			rows, err := i.db.QueryContext(ctx, `SELECT t.taxid,t.name,t.rank,t.parent,t.depth,t.child_count,n.spelling,n.class FROM names n JOIN taxa t ON t.taxid=n.taxid`+
 				where+class+" ORDER BY n.normalized,n.class,n.spelling,n.taxid", args...)
 			if err != nil {
 				return result, err
