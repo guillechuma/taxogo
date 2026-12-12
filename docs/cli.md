@@ -1,0 +1,157 @@
+# CLI contract
+
+Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
+
+## Calling convention
+
+`taxogo <command> [arguments] [options]`. A name containing spaces is one quoted argument. Options may follow the command in any order. Use `--` before an operand that starts with a dash. No interactive prompts, implicit network access, shell evaluation or automatic reads from a pipe.
+
+- No arguments prints help. `--help`, `version`, `commands` and `schema` work without a database. `version` reports the binary version and supported contract versions. `db info` describes the selected dataset.
+- Human text is the default even when redirected. Machine modes are explicit and mutually exclusive. No colors, progress bars, logs or banners in machine output. Diagnostics go to stderr.
+- A query opens one immutable snapshot for its entire lifetime. `--snapshot sha256:<64 lowercase hex digits>` pins an installed snapshot. An unknown pin fails without falling back. Omission selects the active snapshot. `--db DIR` overrides `TAXOGO_DB`, then the platform user cache directory under `taxogo`. The directory holds rebuildable indexes. Keep original archives separately for long-term reproduction.
+- The grammar rejects unknown options, repeated scalar options, unsupported combinations and extra operands. Examples assume a POSIX shell. Exit codes and JSON carry the same meaning on every platform.
+
+## First release
+
+| Invocation | Result | Meaning |
+| --- | --- | --- |
+| `init [--from PATH]` | Snapshot info | Download the standard NCBI taxdump archive or import a local taxdump.tar.gz. Repeating init with an installed active snapshot and no source returns its info. An explicit different source requires a fresh database directory in v0.1. |
+| `db info` | Snapshot info | Report snapshot, source, import time in UTC, index format and counts of current, merged and deleted IDs. |
+| `version` | Version info | Report binary and contract versions. |
+| `commands` | Command descriptors | List implemented command paths, short descriptions and supported formats in path order. |
+| `schema <command path>` | Descriptor | Describe one command, including nested paths such as `schema db info`. |
+| `get TAXID` | One taxon | Look up one current or merged identifier. |
+| `search NAME` | Page of matches | Find exact or prefix matches across indexed names. |
+| `resolve NAME` | One match | Require exactly one distinct current TaxID with an exact name match. |
+| `lineage TAXID` | Page of taxa | Walk from root through the requested node, inclusive. |
+| `children TAXID` | Page of taxa | Return immediate children only. A leaf returns an empty page. |
+
+Administrative and discovery commands support text and JSON. Query commands also support JSONL and TSV. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
+
+### Identity before traversal
+
+TaxIDs are positive decimal integers in the range 1 through 9007199254740991, safe for exact JSON interchange. Reject signs, leading zeroes, fractions and whitespace. Names are never implicitly interpreted as IDs. Navigation accepts IDs only.
+
+| ID state | Query behavior |
+| --- | --- |
+| Current | Use the record as stored. |
+| Merged | Follow redirects to the current ID. Include `redirect: {"from": OLD, "to": CURRENT}` in response metadata, even for projected records or empty pages. |
+| Deleted | Fail with `DELETED_TAXID`. Never guess a replacement. |
+| Absent | Fail with `UNKNOWN_TAXID` for the selected snapshot. |
+
+The root has `parent: null`. Its source self-link is excluded from children. Preserve all intermediate nodes and rank labels including `no rank`. Depth counts edges from the root, whose depth is zero.
+
+### Record vocabulary
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `taxid` | integer | Current canonical identifier |
+| `name` | string | Scientific name, in source spelling |
+| `rank` | string | Raw NCBI rank label, open vocabulary |
+| `parent` | integer or null | Direct parent |
+| `depth` | integer | Distance to root |
+| `child_count` | integer | Direct children |
+| `is_leaf` | boolean | Equivalent to zero children |
+| `matched_name` | string | Source spelling of the winning name, match records only |
+| `name_class` | string | Source name class of that spelling, match records only |
+| `match_type` | string | `exact` or `prefix`, match records only |
+
+Default taxon fields are `taxid,name,rank,parent`. Match defaults add the three match fields. `--fields` takes a nonempty comma-separated list of distinct field names valid for the result type. It only projects records. It never removes metadata, changes matching or changes ordering. Reject errors before opening the index. Missing optional values are explicit nulls. JSON object order has no meaning.
+
+### Name matching
+
+Normalize both indexed names and queries with Unicode NFC, locale-independent case folding, whitespace trimming and collapsing internal whitespace runs to one space. Preserve accents and punctuation. Reject empty normalized queries. Pin normalization dependencies to the index format.
+
+1. Search all name classes unless restricted by `--name-class CLASS`. Apply `--rank RANK` to the current taxon before choosing matches. Both filters use exact source labels. Labels absent from the snapshot yield zero matches.
+2. For `search`, include normalized exact and prefix matches by default. `--exact` disables prefixes. For `resolve`, only exact matches qualify.
+3. Choose one spelling per TaxID. Sort by exact before prefix, scientific name before other classes, then normalized name, name class, original spelling and numeric TaxID. String tie-breaks use UTF-8 byte order. Return distinct taxa in this same order.
+4. `resolve` with no matches fails with `NAME_NOT_FOUND`. Two or more IDs fail with `AMBIGUOUS_NAME`, even when one has a scientific-name match. Include up to five candidate IDs and names, plus `has_more`. Never use the first hit as an implicit resolution.
+
+An agent can retry with `search NAME --exact` and inspect lineages or narrow the class and rank. Fuzzy search, if added, will require explicit opt-in and will never feed automatic resolution.
+
+### Collections and budgets
+
+`search`, `children` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Children sort by numeric TaxID. Lineage follows ancestry. Both accept `--rank`, which filters the output after establishing the relationship. Filtering children never skips a generation. Apply filters and deduplication before pagination.
+
+```json
+{
+  "schema_version": 1,
+  "snapshot": "sha256:abc…",
+  "data": [{"taxid": 9606, "name": "Homo sapiens"}],
+  "page": {"limit": 1, "offset": 0, "returned": 1, "next_offset": 1}
+}
+```
+
+This illustrative page assumes more matches. Fetch one extra result to detect continuation. A final or empty page has `next_offset: null`. An offset beyond the end succeeds with an empty page. To continue, reuse the snapshot ID, query and filters with the returned offset. Never assume a full page is the last page.
+
+`--count` returns a singleton `{"count": N}` in `data` for the full filtered result, with no page. It excludes `--fields`, `--limit` and `--offset`. Exact counts can cost more than a page. No implicit total or unbounded recursive output.
+
+## Wire formats
+
+**JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
+
+**JSON Lines** writes one complete response envelope per input, including a bounded array for a collection. A positional query produces one line. This preserves empty pages and continuation metadata. Batch mode supports `get` and `resolve` in v0.1. Use `--stdin --jsonl` with no positional input. No implicit header, CSV parser or comment syntax.
+
+- Accept one UTF-8 operand per line, LF or CRLF, including a final unterminated line. Strip only the line ending. Empty lines, invalid UTF-8 and operands over 64 KiB are item errors. Drain oversized lines with bounded memory.
+- Echo the 1-based `line` number on each envelope. Keep input order and duplicates. Flush each result so a caller can consume output while feeding the next operand.
+- Item errors go to stdout in place of that item's success, with `error` replacing `data`. Continue processing. Empty input succeeds with zero lines. Fatal command errors go to stderr and end the stream. Previously written lines remain valid. Check the process exit code.
+
+```jsonl
+{"schema_version":1,"snapshot":"sha256:abc…","line":1,"data":{"taxid":9606}}
+{"schema_version":1,"snapshot":"sha256:abc…","line":2,"error":{"code":"INVALID_TAXID","message":"Expected a positive decimal TaxID.","retryable":false}}
+```
+
+**TSV** writes a header in requested field order and one row per result. Empty collections retain the header. Use LF endings, decimal integers, lowercase booleans and `\N` for null. Escape backslash, tab, LF and CR as `\\`, `\t`, `\n` and `\r`. TSV omits envelope metadata. Warn on stderr for redirects and additional pages. Use JSON for automated pagination and provenance.
+
+## Recovery
+
+```json
+{
+  "schema_version": 1,
+  "snapshot": "sha256:abc…",
+  "error": {
+    "code": "AMBIGUOUS_NAME",
+    "message": "Multiple taxa match this name.",
+    "retryable": false,
+    "details": {
+      "candidates": [{"taxid": 101, "name": "Example alpha"}, {"taxid": 102, "name": "Example beta"}],
+      "has_more": false
+    }
+  }
+}
+```
+
+Candidates above are synthetic. Branch on codes, never prose. `details` is optional. `retryable` means the same request might succeed after a transient failure. Changes to inputs or installed data require a deliberate caller decision.
+
+| Exit | Meaning | Example codes |
+| --- | --- | --- |
+| 0 | Complete success, including empty collections | — |
+| 2 | Invalid invocation or operand | `USAGE`, `INVALID_FIELD`, `INVALID_TAXID`, `INVALID_NAME` |
+| 3 | No unique current identity | `UNKNOWN_TAXID`, `DELETED_TAXID`, `NAME_NOT_FOUND`, `AMBIGUOUS_NAME` |
+| 4 | Dataset unavailable or incompatible | `DB_MISSING`, `SNAPSHOT_NOT_FOUND`, `INDEX_INCOMPATIBLE`, `INVALID_DUMP` |
+| 5 | Operational failure | `IO_ERROR`, `DOWNLOAD_FAILED`, `DB_BUSY` |
+| 6 | Batch completed with one or more item errors, including all failed | Inspect each line |
+| 1 | Unexpected internal failure | `INTERNAL` |
+
+A fatal error takes precedence over exit 6. Interrupts cancel work promptly and return 130 for SIGINT. A broken pipe ends processing without a stack trace. No credentials, stack traces or entire input files in diagnostics.
+
+## Discovery and evolution
+
+One command registry drives parsing, help, projections and discovery. Each descriptor exposes `path` as a token array, `summary`, ordered `arguments`, `options` with types, defaults, bounds and exclusions, `formats`, `requires_db`, `supports_stdin`, `fields`, `default_fields`, ordering and possible error codes. Include JSON Schema 2020-12 definitions for machine success and failure envelopes. A schema describes allowed projected fields and nullability. Validate the specific requested field set separately.
+
+Binary, wire contract, snapshot and index format versions evolve independently. Additive optional metadata and new commands are allowed in v1. Consumers ignore unknown metadata and preserve unknown rank labels. Changing defaults, record types, ordering, identity semantics or exit meanings requires a new contract major. Publish migration examples before switching defaults.
+
+## Extensions after v0.1
+
+Build these from the same identity and traversal operations. Each extension needs a descriptor and contract tests before release.
+
+| Primitive | Semantics |
+| --- | --- |
+| `names ID`, `validate ID` | Enumerate original spellings and classes, or inspect ID state without hiding redirects. |
+| `parent ID`, `siblings ID` | Root has no parent or siblings. Siblings exclude the canonical input. |
+| `descendants ID`, `tree ID` | Breadth-first by depth then TaxID, explicit depth and page bounds. Descendants exclude self. Tree includes self. Rank filtering never prunes traversal. |
+| `lca ID ID…`, `path A B`, `distance A B` | Deepest shared ancestor, inclusive path with the ancestor once, and edge count. Identical IDs have distance zero. Distance describes classification edges, not evolutionary time. |
+| `contains ANCESTOR ID`, `compare A B` | Inclusive ancestry test and a summary built from shared ancestry and distances. |
+| `stats ID`, `ranks ID` | Explicitly scoped subtree counts by raw rank. Reuse `descendants --count` for simple counts. |
+| `random` | Uniform sampling over filtered current IDs, with a recorded seed and algorithm version. |
+| `update`, `db list`, `serve` | Install a new snapshot, inspect available pins or open a local visualization. |
