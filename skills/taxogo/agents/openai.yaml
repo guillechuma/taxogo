@@ -1,0 +1,4 @@
+interface:
+  display_name: "TaxoGo"
+  short_description: "Query and compare NCBI taxa on a pinned snapshot"
+  default_prompt: "Use $taxogo to resolve Homo sapiens and show its lineage on one NCBI snapshot."

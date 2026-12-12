@@ -80,6 +80,7 @@ func TestCLI(t *testing.T) {
 		t.Fatal("merged ID")
 	}
 	pin := init["snapshot"].(string)
+	t.Run("agent skill", func(t *testing.T) { checkSkill(t, run, pin) })
 	if got := run(0, "lineage", "9606", "--fields", "name,parent", "--tsv"); got != "name\tparent\nroot\t\\N\nHomo\t1\nHomo sapiens\t9605\n" {
 		t.Fatal(got)
 	}
