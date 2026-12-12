@@ -34,9 +34,11 @@ taxogo validate 9606 --snapshot "$snapshot" --json
 taxogo lineage 9606 --fields taxid,name,rank --snapshot "$snapshot" --json
 taxogo compare 9605 9606 --fields lca_name,distance --snapshot "$snapshot" --json
 taxogo descendants 9605 --rank species --count --snapshot "$snapshot" --json
+taxogo tree 9605 --depth 2 --limit 50 --fields taxid,parent,name,omitted_children --snapshot "$snapshot" --json
 ```
 
 - Inspect `validate`'s `data.status` even on success. Preserve merged IDs alongside their replacements. Deleted and unknown IDs have no current mapping.
 - Lineage includes the input. Children are direct. Descendants exclude the input. Distance counts classification edges. A false `contains` result is a successful query.
+- Use `tree` for a connected view. Check `data.truncated` and each node’s `omitted_children` before inferring leaves. Re-root at a cutoff to explore it. For Newick export use `--newick` alone with the pin and bounds.
 - Keep pages small. Follow `page.next_offset` with `--offset` until null, preserving the pin and filters. Use `--count` alone with filters for totals.
 - For batches, use `get` or `resolve` with `--stdin --jsonl` and the pin. Send one plain operand per line. Match responses by 1-based `line`. Exit 6 means some items failed. Retain successes and report individual errors.

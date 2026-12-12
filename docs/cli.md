@@ -46,6 +46,7 @@ The top-level snapshot ID hashes the original compressed bytes. The index checks
 | `children TAXID` | Page of taxa | Return immediate children only. A leaf returns an empty page. |
 | `siblings TAXID` | Page of taxa | Other children of the same parent. Exclude the canonical input. The root has no siblings. |
 | `descendants TAXID` | Page of taxa | All nodes below the input, excluding the input itself. |
+| `tree TAXID` | Bounded tree | Include the canonical input and render or export the selected branches. |
 | `lca A B [C ...]` | One taxon | Deepest node shared by every input lineage. |
 | `path A B` | Page of taxa | Inclusive path from A through the shared ancestor to B. |
 | `distance A B` | Integer in `data.distance` | Parent–child edge count. |
@@ -142,6 +143,27 @@ This illustrative page assumes more matches. Fetch one extra result to detect co
 
 `--count` returns a singleton `{"count": N}` in `data` for the full filtered result, with no page. It excludes `--fields`, `--limit` and `--offset`. Exact counts can cost more than a page. No implicit total or unbounded recursive output.
 
+### Bounded trees
+
+`tree TAXID` returns one connected tree. `--depth` counts edges from the selected root (default 2, range 0–64). Zero selects the root alone. `--limit` caps the total nodes including the root (default 50, range 1–1,000). There is no offset, rank filter or count mode.
+
+Allocate nodes breadth first, visiting parents in queue order and each parent's children in ascending numeric TaxID order. A partially included sibling group keeps its lowest IDs. Render the selected nodes in preorder, keeping each branch contiguous. A node budget exactly equal to the full subtree size produces a complete tree if the depth permits it.
+
+JSON and JSONL carry a single object in `data` with canonical `root` TaxID, requested `depth` and `limit`, boolean `truncated` and a nonempty `nodes` array. The standard snapshot and optional redirect remain at the top level. `truncated` is true exactly when a returned node has omitted children. Use the same snapshot and a new root to explore a cutoff.
+
+| Default node field | Meaning |
+| --- | --- |
+| `taxid` | Current TaxID |
+| `parent` | Parent inside the result, null at the selected root even if it has an ancestor |
+| `level` | Relative distance from the selected root, starting at zero |
+| `name`, `rank` | Scientific name and raw rank |
+| `child_count` | All direct children in the snapshot |
+| `omitted_children` | Direct children excluded by either bound |
+
+`--fields` projects these node fields in JSON, JSONL or TSV. TSV emits one row per node and warns on stderr for a truncated tree. Terminal text marks omissions on the affected node with `… (+N)`.
+
+`--newick` is exclusive with the other formats and `--fields`. It emits one semicolon-terminated tree with a trailing newline. Every label, including an internal node, is single-quoted as `'scientific name|TaxID'`. Embedded apostrophes double. Split at the final pipe to recover the ID. Control characters become spaces in text and Newick. No synthetic tips or branch lengths are added. Each cutoff gets an `[omitted_children=N]` comment. The root always has a single comment containing `snapshot`, `truncated` and, if applicable, `omitted_children`. Readers may discard comments.
+
 ## Wire formats
 
 **JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects, except that a root parent lookup returns `data: null`. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
@@ -203,5 +225,4 @@ Build these from the same identity and traversal operations. Each extension need
 
 | Primitive | Semantics |
 | --- | --- |
-| `tree ID` | Include the starting node and render a depth-limited subtree. |
 | `serve` | Open a local visualization. |

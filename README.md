@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships, bounded trees, Newick export and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Get started
 
@@ -90,6 +90,28 @@ Use a resolved TaxID as the starting point. For example, inspect the lineage of 
 Lineage includes the root and input. Descendants exclude the input and appear one generation at a time, sorted by TaxID within each generation. Use `--depth 1` for direct children or omit it to visit every generation. Filtering by rank preserves paths through intermediate nodes.
 
 Collections return up to 50 records by default. Use `--limit`, `--offset` and `--snapshot` for paging. Use `--count` alone with any rank or depth filter to get the full matching count.
+
+## Show a tree or export Newick
+
+```sh
+./taxogo tree 9605 --depth 2 --limit 5
+./taxogo tree 9605 --fields taxid,parent,level,omitted_children --json
+./taxogo tree 9605 --depth 3 --limit 200 --newick > homo.nwk
+```
+
+The first command spends its five-node budget on the root and its four direct children in the tested snapshot.
+
+```text
+Homo [9605, genus]
+├── Homo sapiens [9606, species] … (+2)
+├── Homo heidelbergensis [1425170, species]
+├── environmental samples [2665952, no rank] … (+1)
+└── unclassified Homo [2813598, no rank] … (+1)
+```
+
+Each `… (+N)` counts direct children left out. To explore one branch, run `tree` again with that TaxID and the same snapshot. The defaults are two generations and 50 total nodes. `--depth 0` shows only the root. Use `descendants` when you need paginated results.
+
+Check `data.truncated` before interpreting a JSON tree as complete. Newick includes the snapshot and cutoffs as comments. Some viewers discard comments, so retain the [JSON result](docs/cli.md#bounded-trees) alongside the export. Branches represent the NCBI classification and carry no evolutionary distances.
 
 ## Compare taxa
 
@@ -179,9 +201,9 @@ With `TAXOGO_DB` pointing to a full snapshot and `./taxogo` built, run `go run .
 
 | Stage | Capabilities |
 | --- | --- |
-| Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
+| Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, render trees, export Newick, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
 | Operations and integration | Monitor performance and publish releases |
-| Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
+| Visualization | An optional local browser launched with `taxogo serve` |
 
 The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
 

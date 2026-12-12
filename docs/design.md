@@ -74,6 +74,10 @@ Use a binary prefix range over normalized text. Treat user punctuation literally
 
 Compute depths and direct child counts during import. Leave descendant and rank aggregates on demand until profiling supports materialization. Later metadata fields should distinguish raw division and genetic code values from effective inherited values. Record inheritance flags and source ancestors. Provide names as a separate collection so a normal lookup stays small.
 
+### Bounded trees
+
+The domain builder reads indexed direct children breadth first and caps each request at the remaining node budget. The storage adapter reuses the direct-child page query with one lookahead row. No SQL recursion or full sibling scan is needed. The builder checks parent IDs, depth, sibling order, duplicate IDs and requested row counts. It retains at most 1,000 nodes, with at most 64 edges on a path. Stored child counts distinguish a genuine leaf from a cutoff without another query. Terminal and Newick renderers use the same child lists as the preorder iterator for machine output.
+
 ### Sampling and subtree summaries
 
 For `pcg-taxid-v1`, initialize Go’s `math/rand/v2` PCG with the input seed and zero. Draw one zero-based ordinal with `Int64N` over the eligible population ordered by numeric TaxID. This gives each current record equal weight even when identifiers are sparse.
@@ -122,4 +126,4 @@ Compare these provisional budgets with the [full-snapshot reference measurements
 3. **First usable release.** Add matching, resolution, lineage, children, paging, batch input and remaining output modes. Run the complete agent workflow and record the full-dump benchmark baseline.
 4. **Relationships.** Add the [extension primitives](cli.md#extensions-after-v01) incrementally, each with a descriptor, examples and regression tests.
 5. **Operations and integration.** Maintain explicit updates and snapshot listing. Exercise the [agent skill](../skills/taxogo/SKILL.md) against discovery and test [release packages](releases.md) before distribution. Consider MCP only when a client needs it.
-6. **Visualization.** Start with bounded terminal trees and Newick export. Later embed a lightweight HTML/JS browser in the same binary. Bind to loopback by default, serve read-only queries and load children on demand. Keep layout and rendering out of the domain package. No frontend build or browser process in the ordinary query path.
+6. **Visualization.** Reuse the bounded tree primitive for terminal output and Newick export. Next embed a lightweight HTML/JS browser in the same binary. Bind to loopback by default, serve read-only queries and load children on demand. Keep layout and rendering out of the domain package. No frontend build or browser process in the ordinary query path.
