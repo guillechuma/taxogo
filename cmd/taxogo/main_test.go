@@ -1,0 +1,127 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/guillechuma/taxogo/internal/testfixture"
+)
+
+func TestCLI(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "taxogo")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	db := filepath.Join(dir, "demo database")
+	pin, err := testfixture.Create(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testfixture.Create(db); err == nil {
+		t.Fatal("overwrote fixture")
+	}
+	t.Setenv("TAXOGO_DB", db)
+	run := func(status int, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(bin, args...)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			t.Fatal(err)
+		}
+		if cmd.ProcessState.ExitCode() != status {
+			t.Fatalf("%v: got %d want %d: %s %s", args, cmd.ProcessState.ExitCode(), status, stdout.String(), stderr.String())
+		}
+		if status != 0 {
+			if stdout.Len() > 0 {
+				t.Fatalf("failure wrote stdout: %s", stdout.String())
+			}
+			return stderr.String()
+		}
+		if stderr.Len() > 0 {
+			t.Fatalf("success wrote stderr: %s", stderr.String())
+		}
+		return stdout.String()
+	}
+	type object = map[string]any
+	decode := func(data string) object {
+		t.Helper()
+		var obj object
+		if err := json.Unmarshal([]byte(data), &obj); err != nil || obj["schema_version"] != float64(1) {
+			t.Fatalf("invalid envelope %q", data)
+		}
+		return obj
+	}
+	for _, tc := range []struct {
+		id, fields string
+		want       object
+	}{
+		{"9606", "", object{"taxid": 9606.0, "name": "Homo sapiens", "rank": "species", "parent": 9605.0}},
+		{"1", "parent,depth,is_leaf", object{"parent": nil, "depth": 0.0, "is_leaf": false}},
+		{"101", "name,child_count,is_leaf", object{"name": "Homo sapiens", "child_count": 0.0, "is_leaf": true}},
+	} {
+		args := []string{"get", tc.id, "--json"}
+		if tc.fields != "" {
+			args = append(args, "--fields", tc.fields)
+		}
+		obj := decode(run(0, args...))
+		if obj["snapshot"] != pin || !reflect.DeepEqual(obj["data"], tc.want) {
+			t.Fatalf("%v: %v", args, obj)
+		}
+		if tc.id == "101" && !reflect.DeepEqual(obj["redirect"], object{"from": 101.0, "to": 9606.0}) {
+			t.Fatalf("redirect: %v", obj)
+		}
+	}
+	if got := run(0, "get", "9606", "--fields", "name,taxid"); got != "name\tHomo sapiens\ntaxid\t9606\n" {
+		t.Fatal(got)
+	}
+	for _, tc := range []struct {
+		status     int
+		code, args string
+	}{
+		{2, "INVALID_TAXID", "get 01"},
+		{2, "INVALID_FIELD", "get 1 --fields name,name"},
+		{2, "INVALID_FIELD", "get 1 --fields missing"},
+		{2, "USAGE", "get 1 --fields rank --fields name"},
+		{2, "USAGE", "get 1 --unknown"},
+		{2, "USAGE", "get"},
+		{3, "DELETED_TAXID", "get 102"},
+		{3, "UNKNOWN_TAXID", "get 999"},
+		{4, "SNAPSHOT_NOT_FOUND", "get 1 --snapshot sha256:" + strings.Repeat("0", 64)},
+	} {
+		obj := decode(run(tc.status, append(strings.Fields(tc.args), "--json")...))
+		if obj["error"].(object)["code"] != tc.code {
+			t.Fatalf("%v: %v", tc, obj)
+		}
+	}
+	if err := os.Remove(filepath.Join(db, "active")); err != nil {
+		t.Fatal(err)
+	}
+	if decode(run(4, "get", "1", "--json"))["error"].(object)["code"] != "DB_MISSING" {
+		t.Fatal("missing DB")
+	}
+	decode(run(0, "get", "9606", "--snapshot", pin, "--json"))
+	schema := decode(run(0, "schema", "get", "--json"))
+	if schema["snapshot"] != nil || schema["data"].(object)["fields"].(object)["parent"] == nil {
+		t.Fatal(schema)
+	}
+	listing := decode(run(0, "commands", "--json"))
+	var paths []string
+	for _, item := range listing["data"].([]any) {
+		paths = append(paths, item.(object)["path"].([]any)[0].(string))
+	}
+	if strings.Join(paths, ",") != "commands,get,schema,version" {
+		t.Fatal(paths)
+	}
+}

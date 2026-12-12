@@ -1,20 +1,85 @@
 # TaxoGo
 
-**TaxoGo** is a dual-purpose tool for exploring the NCBI Taxonomy database, offering both a command-line interface (CLI) for querying and manipulating taxonomic data and a web-based browser for visualizing the Tree of Life. Built with Go for high-performance data processing and a lightweight HTML/JS frontend with D3.js for interactive visualizations, TaxoGo is an educational and practical tool for life sciences enthusiasts and bioinformaticians.
+TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-## Features
+**Status — early prototype.** The CLI supports `get`, `commands`, `schema` and `version` in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic. Importing a real NCBI dump is still planned.
 
-### CLI Tool
-- Query taxonomic details by TaxID (e.g., name, rank, parent).
-- Navigate the taxonomic hierarchy (e.g., list children or lineage).
-- Random taxon generator to discover species with details.
-- Fast parsing of NCBI's `nodes.dmp` and `names.dmp` files using Go.
+## Try it locally
 
-### Web Browser
-- Interactive Tree of Life visualization using D3.js.
-- Search taxa by TaxID or name with detailed information.
-- Random taxon feature to explore species interactively.
-- Responsive UI for exploring taxonomic relationships.
+Run from the repository root with Go 1.24.3 or later. The first build may download Go modules. The demo creates a new temporary directory and leaves your existing database untouched.
+
+```sh
+demo=$(mktemp -d)
+go build -o "$demo/taxogo" ./cmd/taxogo
+go run ./testdata "$demo/db"
+"$demo/taxogo" commands --json
+"$demo/taxogo" schema get --json
+"$demo/taxogo" get 9606 --db "$demo/db" --json
+"$demo/taxogo" get 1 --db "$demo/db" --fields parent,depth,is_leaf
+```
+
+The fixture generator prints the SHA-256 ID of its SQL source. Use it with `--snapshot` to pin the query. Try ID `101` for a redirect to `9606` or `102` for a deleted ID. Set `TAXOGO_DB` to the database directory to omit `--db`. Run `go test ./...` for the process-level checks.
+
+## What makes TaxoGo different?
+
+The unit of work is a small, predictable query. Ask for a name and get candidates. Ask for one identity and get a TaxID or an explicit reason why the name could not be resolved. Use that ID in every navigation command. The CLI should tell a caller what it supports, how much data it returned and how to continue.
+
+1. **Agent-first.** Discover commands and schemas at runtime. Handle ambiguity, stale IDs and failures through stable machine-readable codes.
+2. **Local-first.** Import an NCBI snapshot once. Queries work offline and never trigger a download.
+3. **Fast.** Aim for millisecond lookups from a fresh process. Measure startup, index access and serialization together.
+4. **Composable.** Select fields, stream batches through standard input and use JSON, JSON Lines or TSV.
+5. **Reproducible.** Pin a snapshot, use deterministic ordering and record the data and contract versions with results.
+
+## Planned first-release workflow
+
+The remaining examples illustrate the target contract, including commands and formats still under development.
+
+```sh
+taxogo init
+taxogo db info --json
+taxogo search "human" --limit 5 --json
+taxogo resolve "Homo sapiens" --fields taxid,name --json
+taxogo get 9606 --fields taxid,name,rank,parent --json
+taxogo lineage 9606 --fields name,rank --tsv
+taxogo children 9605 --limit 10 --json
+```
+
+The proposed `get` result has a small record inside a versioned response. Snapshot IDs are abbreviated in documentation.
+
+```json
+{
+  "schema_version": 1,
+  "snapshot": "sha256:abc…",
+  "data": {"taxid": 9606, "name": "Homo sapiens", "rank": "species", "parent": 9605}
+}
+```
+
+An agent can inspect the interface before opening a database and process many inputs in one invocation.
+
+```sh
+taxogo commands --json
+taxogo schema get --json
+printf '9606\n9598\n10090\n' | taxogo get --stdin --fields taxid,name --jsonl
+```
+
+## Scope
+
+| Stage | Planned capabilities |
+| --- | --- |
+| First usable release | Import and inspect a snapshot, get a taxon, search and resolve names, navigate lineage and children, discover schemas, process batches and recover from errors |
+| Deeper exploration | Names, parent, siblings, descendants, common ancestors, paths, comparisons, counts and statistics |
+| Operations and integration | Snapshot updates and selection, richer discovery, an agent skill, performance tuning and distribution |
+| Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
+
+The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
+
+## Design documents
+
+- [CLI contract](docs/cli.md) defines commands, records, ordering, limits, streams, errors and compatibility.
+- [Engine and delivery plan](docs/design.md) covers the domain model, storage, import lifecycle, performance and release tests.
+
+The initial source is the [NCBI Taxonomy dump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/). Results describe that snapshot's classification. A name match alone does not establish biological identity.
 
 ## License
-MIT License. See [LICENSE](LICENSE) for details.
+
+[MIT](LICENSE)
