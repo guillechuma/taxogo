@@ -227,6 +227,15 @@ func TestCLI(t *testing.T) {
 			t.Fatal(args)
 		}
 	}
+	same := decode(run(0, "lca", "101", "9606", "100", "101", "--snapshot", pin, "--json"))
+	if same["data"].(object)["taxid"] != 9606.0 || same["snapshot"] != pin || !reflect.DeepEqual(same["redirects"], []any{
+		object{"from": 101.0, "to": 9606.0, "position": 1.0},
+		object{"from": 100.0, "to": 9606.0, "position": 3.0},
+		object{"from": 101.0, "to": 9606.0, "position": 4.0},
+	}) {
+		t.Fatal(same)
+	}
+
 	// Multi-input queries must preserve canonical IDs, operand order and redirects.
 	comparison := decode(run(0, "compare", "101", "100", "--jsonl", "--fields", "relationship,distance"))
 	if !reflect.DeepEqual(comparison["data"], object{"relationship": "same", "distance": 0.0}) ||

@@ -17,3 +17,15 @@ var ComparisonFields = Columns[taxonomy.Relationship]{
 	{"down", "integer", func(r taxonomy.Relationship) any { return r.Down() }},
 	{"distance", "integer", func(r taxonomy.Relationship) any { return r.Distance() }},
 }
+
+// Redirects preserves every historical operand, including repeated aliases.
+func Redirects(selection taxonomy.Selection) []Object {
+	var redirects []Object
+	for i, input := range selection.Inputs {
+		current := selection.At(i).ID
+		if current != input.Requested {
+			redirects = append(redirects, Object{"position": i + 1, "from": input.Requested, "to": current})
+		}
+	}
+	return redirects
+}

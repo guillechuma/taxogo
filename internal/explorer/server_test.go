@@ -85,6 +85,8 @@ func TestPinnedBrowser(t *testing.T) {
 		"names?id=101&offset=1":     "names 101 --offset 1",
 		"tree?id=1&depth=1":         "tree 1 --depth 1",
 		"tree?id=101&format=newick": "tree 101 --newick",
+		"compare?id=101&to=100":     "compare 101 100",
+		"path?id=101&to=101":        "path 101 101" + fields,
 		"compare?id=1&to=101":       "compare 1 101",
 		"path?id=101&to=1":          "path 101 1" + fields,
 	} {

@@ -57,6 +57,11 @@ var failures = map[error]failure{
 }
 
 func operational(err error) *failure {
+	if input, ok := err.(*taxonomy.InputError); ok {
+		f := operational(input.Err)
+		f.err = input
+		return f
+	}
 	var ambiguous *taxonomy.Ambiguous
 	if errors.As(err, &ambiguous) {
 		return &failure{"AMBIGUOUS_NAME", 3, err}
@@ -215,9 +220,9 @@ func (s *scalar) Set(value string) error {
 
 func (f *failure) problem() output.Object {
 	problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
-	var input *inputError
+	var input *taxonomy.InputError
 	if errors.As(f.err, &input) {
-		problem["details"] = output.Object{"position": input.position}
+		problem["details"] = output.Object{"position": input.Position}
 	}
 	var ambiguous *taxonomy.Ambiguous
 	if errors.As(f.err, &ambiguous) {

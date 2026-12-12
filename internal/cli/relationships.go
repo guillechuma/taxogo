@@ -57,7 +57,7 @@ func (s *session) relationship(cmd *cobra.Command, args []string, o taxonOptions
 	for i, arg := range args {
 		ids[i], err = taxonomy.ParseID(arg)
 		if err != nil {
-			return operandFailure(i, err)
+			return operational(&taxonomy.InputError{Position: i + 1, Err: err})
 		}
 	}
 	ctx := cmd.Context()
@@ -67,29 +67,24 @@ func (s *session) relationship(cmd *cobra.Command, args []string, o taxonOptions
 	}
 	defer db.Close()
 	s.snapshot = db.Snapshot
-	nodes := make([]taxonomy.Taxon, len(ids))
-	for i, id := range ids {
-		nodes[i], err = db.Lookup(ctx, id)
-		if err != nil {
-			return operandFailure(i, err)
-		}
-		if id != nodes[i].ID {
-			s.redirects = append(s.redirects, output.Object{"position": i + 1, "from": id, "to": nodes[i].ID})
-		}
+	selection, err := taxonomy.Select(ctx, db, ids)
+	if err != nil {
+		return operational(err)
 	}
+	s.redirects = output.Redirects(selection)
 	if !s.json && !s.jsonl {
 		for _, r := range s.redirects {
 			fmt.Fprintf(cmd.ErrOrStderr(), "Input %v: TaxID %v merged into %v\n", r["position"], r["from"], r["to"])
 		}
 	}
 	if cmd.Name() == "lca" {
-		ancestor, err := taxonomy.LCA(ctx, db, nodes)
+		ancestor, err := selection.CommonAncestor(ctx, db)
 		if err != nil {
 			return operational(err)
 		}
 		return single(s, cmd, taxa, taxonomy.Match{Taxon: ancestor})
 	}
-	rel, err := taxonomy.Compare(ctx, db, nodes[0], nodes[1])
+	rel, err := taxonomy.Compare(ctx, db, selection.At(0), selection.At(1))
 	if err != nil {
 		return operational(err)
 	}
@@ -103,20 +98,6 @@ func (s *session) relationship(cmd *cobra.Command, args []string, o taxonOptions
 	default:
 		return s.scalarResult(cmd, rel.Contains())
 	}
-}
-
-type inputError struct {
-	position int
-	err      error
-}
-
-func (e *inputError) Error() string { return fmt.Sprintf("input %d: %v", e.position, e.err) }
-func (e *inputError) Unwrap() error { return e.err }
-
-func operandFailure(index int, err error) error {
-	f := operational(err)
-	f.err = &inputError{index + 1, err}
-	return f
 }
 
 func (s *session) scalarResult(cmd *cobra.Command, value any) error {

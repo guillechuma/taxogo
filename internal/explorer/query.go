@@ -99,12 +99,29 @@ func (s *Server) query(ctx context.Context, op string, q url.Values) (result, er
 	if err != nil {
 		return res, err
 	}
-	t, err := db.Lookup(ctx, id)
+	ids := []taxonomy.ID{id}
+	if op == "compare" || op == "path" {
+		to, err := taxonomy.ParseID(q.Get("to"))
+		if err != nil {
+			return res, err
+		}
+		ids = append(ids, to)
+	}
+	selection, err := taxonomy.Select(ctx, db, ids)
 	if err != nil {
+		var input *taxonomy.InputError
+		if errors.As(err, &input) {
+			return res, input.Err
+		}
 		return res, err
 	}
-	if id != t.ID {
-		obj["redirect"] = output.Object{"from": id, "to": t.ID}
+	t := selection.At(0)
+	if len(ids) == 1 {
+		if id != t.ID {
+			obj["redirect"] = output.Object{"from": id, "to": t.ID}
+		}
+	} else if redirects := output.Redirects(selection); len(redirects) > 0 {
+		obj["redirects"] = redirects
 	}
 	var rows []taxonomy.Taxon
 	var more bool
@@ -142,25 +159,7 @@ func (s *Server) query(ctx context.Context, op string, q url.Values) (result, er
 	case "lineage":
 		rows, err = taxonomy.Lineage(ctx, db, t)
 	case "compare", "path":
-		to, err := taxonomy.ParseID(q.Get("to"))
-		if err != nil {
-			return res, err
-		}
-		other, err := db.Lookup(ctx, to)
-		if err != nil {
-			return res, err
-		}
-		delete(obj, "redirect")
-		var redirects []output.Object
-		for i, pair := range [][2]taxonomy.ID{{id, t.ID}, {to, other.ID}} {
-			if pair[0] != pair[1] {
-				redirects = append(redirects, output.Object{"position": i + 1, "from": pair[0], "to": pair[1]})
-			}
-		}
-		if len(redirects) > 0 {
-			obj["redirects"] = redirects
-		}
-		rel, err := taxonomy.Compare(ctx, db, t, other)
+		rel, err := taxonomy.Compare(ctx, db, t, selection.At(1))
 		if err != nil {
 			return res, err
 		}

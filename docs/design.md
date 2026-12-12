@@ -45,6 +45,14 @@ Resolve redirects once at the query boundary. For example, `children OLD` traver
 
 For LCA, compare root-first chains until they diverge. For a path, reverse the first suffix, include the shared ancestor once, then append the second suffix. Distance equals the sum of endpoint depths minus twice the ancestor depth. Compute ranked lineage as a view over the raw chain. Preserve repeated ranks and missing levels without manufacturing ancestors.
 
+### Multi-taxon selections
+
+`taxonomy.Select` resolves a nonempty sequence of parsed IDs through one snapshot-bound reader. It keeps two views. The input sequence records every requested ID and its index in the distinct taxa slice. The taxa slice contains each current ID once, in first-occurrence order. Selection retains explicitly requested ancestors. Neither rank nor spelling contributes to identity.
+
+For the synthetic IDs `101 9605 9606 100 101`, the distinct taxa are `9606 9605`. The input indexes are `0 1 0 0 0`. Redirects refer to one-based positions 1, 4 and 5. Pairwise queries use input positions to preserve direction and identical endpoints. Common ancestry validates one lineage per distinct taxon, even if several operands resolve to one ID. The CLI still requires two or more operands for `lca`.
+
+The selection caches lookups for the duration of one call. Storage reads are bounded by the number of distinct requested IDs, and memory is linear in input size. A failed lookup returns its position and cause with no partial selection. Cancellation stops the operation. Callers must use the same snapshot reader for subsequent ancestry operations.
+
 ## Source and indexing
 
 Use the standard [NCBI taxdump archive](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz). Treat the archive's accompanying format documentation as the parser reference. The first release requires these members.
