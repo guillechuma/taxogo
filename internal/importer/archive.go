@@ -14,8 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/guillechuma/taxogo/internal/taxonomy"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 )
 
 var ErrInvalid = errors.New("invalid taxdump")
@@ -120,7 +118,7 @@ func nameRow(f []string) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := strings.Join(strings.Fields(cases.Fold().String(norm.NFC.String(f[1]))), " ")
+	key := taxonomy.NormalizeName(f[1])
 	if key == "" || f[3] == "" {
 		return nil, errors.New("missing name or class")
 	}
