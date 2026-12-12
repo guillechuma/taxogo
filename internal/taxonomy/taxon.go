@@ -8,6 +8,9 @@ import (
 
 type ID int64
 
+const idBits = 53
+const MaxID ID = 1<<idBits - 1
+
 var (
 	ErrInvalid = errors.New("expected a positive decimal TaxID without leading zeros")
 	ErrUnknown = errors.New("TaxID absent from this snapshot")
@@ -15,7 +18,7 @@ var (
 )
 
 func ParseID(s string) (ID, error) {
-	n, err := strconv.ParseUint(s, 10, 53)
+	n, err := strconv.ParseUint(s, 10, idBits)
 	if err != nil || n == 0 || s[0] == '0' {
 		return 0, ErrInvalid
 	}

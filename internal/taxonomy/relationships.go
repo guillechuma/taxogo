@@ -74,6 +74,19 @@ func LCA(ctx context.Context, r Reader, nodes []Taxon) (Taxon, error) {
 	if len(nodes) < 2 {
 		return Taxon{}, errors.New("LCA requires at least two taxa")
 	}
+	return commonAncestor(ctx, r, nodes)
+}
+
+// CommonAncestor validates one lineage per distinct selected taxon, even
+// when all inputs name the same record.
+func (s Selection) CommonAncestor(ctx context.Context, r Reader) (Taxon, error) {
+	if len(s.Taxa) == 0 {
+		return Taxon{}, ErrEmptySelection
+	}
+	return commonAncestor(ctx, r, s.Taxa)
+}
+
+func commonAncestor(ctx context.Context, r Reader, nodes []Taxon) (Taxon, error) {
 	prefix, err := Lineage(ctx, r, nodes[0])
 	if err != nil {
 		return Taxon{}, err
