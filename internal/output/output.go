@@ -11,14 +11,16 @@ import (
 
 type Object map[string]any
 
-type field struct {
+type field[T any] struct {
 	name, kind string
-	value      func(taxonomy.Match) any
+	value      func(T) any
 }
 
-type Fields []field
+type Columns[T any] []field[T]
 
-var TaxonFields = Fields{
+type Projection = Columns[taxonomy.Match]
+
+var TaxonFields = Projection{
 	{"taxid", "integer", func(t taxonomy.Match) any { return t.ID }},
 	{"name", "string", func(t taxonomy.Match) any { return t.Name }},
 	{"rank", "string", func(t taxonomy.Match) any { return t.Rank }},
@@ -38,24 +40,24 @@ const Defaults = "taxid,name,rank,parent"
 const MatchDefaults = Defaults + ",matched_name,name_class,match_type"
 
 var MatchFields = append(TaxonFields,
-	field{"matched_name", "string", func(m taxonomy.Match) any { return m.Spelling }},
-	field{"name_class", "string", func(m taxonomy.Match) any { return m.Class }},
-	field{"match_type", "string", func(m taxonomy.Match) any { return m.Type }},
+	field[taxonomy.Match]{"matched_name", "string", func(m taxonomy.Match) any { return m.Spelling }},
+	field[taxonomy.Match]{"name_class", "string", func(m taxonomy.Match) any { return m.Class }},
+	field[taxonomy.Match]{"match_type", "string", func(m taxonomy.Match) any { return m.Type }},
 )
 
-func (fields Fields) Schema() Object {
+func (fields Columns[T]) Schema() Object {
 	props := Object{}
 	for _, f := range fields {
 		props[f.name] = Object{"type": f.kind}
 	}
-	props["parent"] = Object{"type": []string{"integer", "null"}}
+	if _, ok := props["parent"]; ok {
+		props["parent"] = Object{"type": []string{"integer", "null"}}
+	}
 	return props
 }
 
-type Projection []field
-
-func (fields Fields) Select(csv string) (Projection, error) {
-	var selected Projection
+func (fields Columns[T]) Select(csv string) (Columns[T], error) {
+	var selected Columns[T]
 	seen := map[string]bool{}
 	for _, key := range strings.Split(csv, ",") {
 		if seen[key] {
@@ -75,7 +77,7 @@ func (fields Fields) Select(csv string) (Projection, error) {
 	return selected, nil
 }
 
-func (p Projection) Record(t taxonomy.Match) Object {
+func (p Columns[T]) Record(t T) Object {
 	row := Object{}
 	for _, f := range p {
 		row[f.name] = f.value(t)
@@ -83,7 +85,7 @@ func (p Projection) Record(t taxonomy.Match) Object {
 	return row
 }
 
-func (p Projection) Text(w io.Writer, t taxonomy.Match) error {
+func (p Columns[T]) Text(w io.Writer, t T) error {
 	var b strings.Builder
 	for _, f := range p {
 		v := f.value(t)

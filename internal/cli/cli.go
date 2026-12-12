@@ -18,6 +18,7 @@ type session struct {
 	json, jsonl, tsv, stdin  bool
 	dir, pin, snapshot, from string
 	redirect                 output.Object
+	redirects                []output.Object
 }
 
 type failure struct {
@@ -39,7 +40,7 @@ var failures = map[error]failure{
 	storage.ErrCorrupt:      {"INDEX_CORRUPT", 4, storage.ErrCorrupt},
 }
 
-func operational(err error) error {
+func operational(err error) *failure {
 	var ambiguous *taxonomy.Ambiguous
 	if errors.As(err, &ambiguous) {
 		return &failure{"AMBIGUOUS_NAME", 3, err}
@@ -118,6 +119,7 @@ func (s *session) command() *cobra.Command {
 	for _, spec := range navigation {
 		queries = append(queries, s.taxonCommand(spec))
 	}
+	queries = append(queries, s.relationshipCommands()...)
 	for _, cmd := range queries {
 		if cmd.Name() == "get" || cmd.Name() == "resolve" {
 			cmd.Example = "  taxogo " + cmd.Name() + " --stdin --jsonl < operands.txt"
@@ -163,6 +165,9 @@ func (s *session) respond(cmd *cobra.Command, data any, text string) error {
 
 func (s *session) envelope() output.Object {
 	obj := output.Envelope(s.snapshot)
+	if len(s.redirects) > 0 {
+		obj["redirects"] = s.redirects
+	}
 	if s.redirect != nil {
 		obj["redirect"] = s.redirect
 	}
@@ -185,6 +190,10 @@ func (s *scalar) Set(value string) error {
 
 func (f *failure) problem() output.Object {
 	problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
+	var input *inputError
+	if errors.As(f.err, &input) {
+		problem["details"] = output.Object{"position": input.position}
+	}
 	var ambiguous *taxonomy.Ambiguous
 	if errors.As(f.err, &ambiguous) {
 		candidates := make([]output.Object, 0, len(ambiguous.Items))

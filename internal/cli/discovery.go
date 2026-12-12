@@ -112,21 +112,8 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 			}
 			d["error_codes"] = codes
 		}
-		if c.Name() == "get" || c.Name() == "parent" || c.Annotations["ordering"] != "" {
-			d["fields"] = output.TaxonFields.Schema()
-			d["default_fields"] = strings.Split(output.Defaults, ",")
-			schema := getSchema()
-			props := schema["properties"].(output.Object)
-			if c.Name() == "parent" {
-				props["data"].(output.Object)["type"] = []string{"object", "null"}
-			}
-			if order := c.Annotations["ordering"]; order != "" {
-				options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
-				d["ordering"] = order
-				collectionSchema(schema)
-			}
-			d["success_schema"] = schema
-			d["error_codes"] = []string{"USAGE", "INVALID_FIELD", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+		if c.Name() == "get" || c.Name() == "parent" || c.Annotations["ordering"] != "" || c.Annotations["relationship"] != "" {
+			describeTaxonQuery(c, d, options)
 		}
 		if c.Flags().Lookup("stdin") != nil {
 			options["--stdin"].(output.Object)["requires"] = []string{"--jsonl"}
@@ -241,4 +228,48 @@ func collectionSchema(schema output.Object) {
 	schema["if"] = output.Object{"properties": output.Object{"data": output.Object{"type": "array"}}}
 	schema["then"] = output.Object{"required": []string{"page"}, "properties": output.Object{"page": page}}
 	schema["else"] = output.Object{"not": output.Object{"required": []string{"page"}}}
+}
+
+func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
+	schema := getSchema()
+	props := schema["properties"].(output.Object)
+	codes := []string{"USAGE", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+	if c.Annotations["relationship"] != "" {
+		delete(props, "redirect")
+		props["redirects"] = output.Object{"type": "array", "items": output.Object{
+			"type": "object", "required": []string{"position", "from", "to"},
+			"properties": output.Object{"position": output.Object{"type": "integer", "minimum": 1}, "from": output.Object{"type": "integer"}, "to": output.Object{"type": "integer"}},
+		}}
+		d["min_arguments"] = 2
+		if c.Name() != "lca" {
+			d["max_arguments"] = 2
+		}
+	}
+	if fields := c.Flags().Lookup("fields"); fields != nil {
+		codes = append(codes, "INVALID_FIELD")
+		d["fields"] = output.TaxonFields.Schema()
+		d["default_fields"] = strings.Split(fields.DefValue, ",")
+	}
+	switch c.Name() {
+	case "parent":
+		props["data"].(output.Object)["type"] = []string{"object", "null"}
+	case "compare":
+		fields := output.ComparisonFields.Schema()
+		fields["relationship"].(output.Object)["enum"] = []string{"same", "ancestor", "descendant", "sibling", "divergent"}
+		d["fields"] = fields
+		props["data"].(output.Object)["properties"] = fields
+	case "distance", "contains":
+		value := output.Object{"type": "integer", "minimum": 0}
+		if c.Name() == "contains" {
+			value = output.Object{"type": "boolean"}
+		}
+		props["data"] = output.Object{"type": "object", "required": []string{c.Name()}, "properties": output.Object{c.Name(): value}}
+	}
+	if order := c.Annotations["ordering"]; order != "" {
+		options["--count"].(output.Object)["excludes"] = []string{"--limit", "--offset", "--fields"}
+		d["ordering"] = order
+		collectionSchema(schema)
+	}
+	d["success_schema"] = schema
+	d["error_codes"] = codes
 }

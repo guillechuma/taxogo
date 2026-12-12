@@ -104,7 +104,7 @@ func (s *session) taxon(cmd *cobra.Command, args []string, o taxonOptions) error
 			}
 			t = *parent
 		}
-		return s.single(cmd, p, taxonomy.Match{Taxon: t})
+		return single(s, cmd, p, taxonomy.Match{Taxon: t})
 	case "lineage":
 		chain, err := taxonomy.Lineage(ctx, db, t)
 		if err != nil {
@@ -113,11 +113,7 @@ func (s *session) taxon(cmd *cobra.Command, args []string, o taxonOptions) error
 		if o.rank != "" {
 			chain = slices.DeleteFunc(chain, func(t taxonomy.Taxon) bool { return t.Rank != o.rank })
 		}
-		if o.count {
-			return s.count(cmd, int64(len(chain)))
-		}
-		chain = chain[min(o.offset, len(chain)):]
-		return s.taxonPage(cmd, p, o, chain[:min(o.limit, len(chain))], len(chain) > o.limit)
+		return s.chainPage(cmd, p, o, chain)
 	}
 	return s.branch(cmd, db, t, p, o)
 }
@@ -171,4 +167,12 @@ func (s *session) taxonPage(cmd *cobra.Command, p output.Projection, o taxonOpti
 		result.Items[i].Taxon = item
 	}
 	return s.page(cmd, p, result, o.limit, o.offset)
+}
+
+func (s *session) chainPage(cmd *cobra.Command, p output.Projection, o taxonOptions, chain []taxonomy.Taxon) error {
+	if o.count {
+		return s.count(cmd, int64(len(chain)))
+	}
+	chain = chain[min(o.offset, len(chain)):]
+	return s.taxonPage(cmd, p, o, chain[:min(o.limit, len(chain))], len(chain) > o.limit)
 }

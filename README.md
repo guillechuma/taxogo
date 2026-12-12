@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation, taxonomic relationships and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Import an NCBI snapshot
 
@@ -54,6 +54,22 @@ Lineage includes the root and input. Descendants exclude the input and appear on
 
 Collections return up to 50 records by default. Use `--limit`, `--offset` and `--snapshot` for paging. Use `--count` alone with any rank or depth filter to get the full matching count.
 
+## Compare taxa
+
+Use `lca` to find the lowest common ancestor of two or more taxa. For a pair, `compare` summarizes the relationship in one record and `path` shows each node along the way.
+
+```sh
+./taxogo lca 9606 9598 10090 --fields taxid,name,rank --json
+./taxogo compare 9606 9598 --fields lca_name,up,down,distance --json
+./taxogo path 9606 9598 --fields name,rank --tsv
+./taxogo distance 9606 9598 --json
+./taxogo contains 9443 9606 --json
+```
+
+In the tested snapshot, the path from *Homo sapiens* to *Pan troglodytes* passes through *Homo*, Homininae and *Pan*. That gives five nodes and four parent–child edges. Distance measures edges in the selected classification. It does not estimate evolutionary time.
+
+`contains A B` is true if A is B or an ancestor of B. A false result still exits successfully. For the full comparison vocabulary and merged-ID handling, see the [relationship contract](docs/cli.md#relationships).
+
 ## Try a small offline demo
 
 Run from the repository root with Go 1.24.3 or later. The first build may download Go modules. The demo creates a new temporary directory and leaves your existing database untouched.
@@ -104,8 +120,8 @@ For a table, select columns in output order with `--fields`. TSV includes a head
 
 | Stage | Capabilities |
 | --- | --- |
-| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate parents, lineages, children, siblings and descendants, count results, discover schemas, process batches and recover from errors |
-| Deeper exploration | Name lists, common ancestors, paths, comparisons and subtree statistics |
+| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate and compare taxa, count results, discover schemas, process batches and recover from errors |
+| Deeper exploration | Name lists, ID validation and subtree statistics |
 | Operations and integration | Snapshot updates and selection, richer discovery, an agent skill, performance tuning and distribution |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 

@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/guillechuma/taxogo/internal/taxonomy"
 )
 
 var tsvEscape = strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r")
 
 // TSV always emits the projected header, even when there are no records.
-func (p Projection) TSV(w io.Writer, rows []taxonomy.Match) error {
+func (p Columns[T]) TSV(w io.Writer, rows []T) error {
 	var b strings.Builder
 	for i, f := range p {
 		if i > 0 {

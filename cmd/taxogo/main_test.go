@@ -225,6 +225,51 @@ func TestCLI(t *testing.T) {
 			t.Fatal(args)
 		}
 	}
+	// Multi-input queries must preserve canonical IDs, operand order and redirects.
+	comparison := decode(run(0, "compare", "101", "100", "--jsonl", "--fields", "relationship,distance"))
+	if !reflect.DeepEqual(comparison["data"], object{"relationship": "same", "distance": 0.0}) ||
+		!reflect.DeepEqual(comparison["redirects"], []any{
+			object{"from": 101.0, "to": 9606.0, "position": 1.0}, object{"from": 100.0, "to": 9606.0, "position": 2.0},
+		}) {
+		t.Fatal(comparison)
+	}
+	if got := run(0, "compare", "1", "9606", "--fields", "relationship,up,down,lca_name", "--tsv"); got != "relationship\tup\tdown\tlca_name\nancestor\t0\t2\troot\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "contains", "9606", "1"); got != "false\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "contains", "9606", "9606", "--tsv"); got != "contains\ntrue\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "distance", "1", "9606", "--tsv"); got != "distance\n2\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "lca", "9606", "9605", "1", "--fields", "name", "--tsv"); got != "name\nroot\n" {
+		t.Fatal(got)
+	}
+	path := decode(run(0, "path", "101", "1", "--limit", "1", "--offset", "1", "--fields", "taxid", "--snapshot", pin, "--json"))
+	if !reflect.DeepEqual(path["data"], []any{object{"taxid": 9605.0}}) || path["page"].(object)["next_offset"] != 2.0 || path["redirects"] == nil || path["snapshot"] != pin {
+		t.Fatal(path)
+	}
+	if got := run(0, "path", "9606", "1", "--count"); got != "3\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, "path", "1", "1", "--fields", "name", "--tsv"); got != "name\nroot\n" {
+		t.Fatal(got)
+	}
+	for _, args := range [][]string{{"lca", "1"}, {"compare", "1", "1", "--fields", "name"}, {"path", "1", "1", "--count", "--limit", "2"}, {"contains", "1", "1", "1"}} {
+		decode(run(2, append(args, "--json")...))
+	}
+	for _, tc := range []struct {
+		id, code string
+		status   int
+	}{{"bad", "INVALID_TAXID", 2}, {"102", "DELETED_TAXID", 3}, {"999", "UNKNOWN_TAXID", 3}} {
+		problem := decode(run(tc.status, "lca", "1", "9606", tc.id, "--json"))["error"].(object)
+		if problem["code"] != tc.code || problem["details"].(object)["position"] != 3.0 {
+			t.Fatal(problem)
+		}
+	}
 	if err := os.Remove(filepath.Join(db, "active")); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +303,12 @@ func TestCLI(t *testing.T) {
 			t.Fatal(name, d)
 		}
 	}
+	for _, cmd := range []string{"compare", "contains", "distance", "lca", "path"} {
+		d := decode(run(0, "schema", cmd, "--json"))["data"].(object)
+		if d["min_arguments"] != 2.0 || d["success_schema"] == nil || d["requires_db"] != true || d["supports_stdin"] != false {
+			t.Fatal(d)
+		}
+	}
 	listing := decode(run(0, "commands", "--json"))
 	var paths []string
 	for _, item := range listing["data"].([]any) {
@@ -267,7 +318,7 @@ func TestCLI(t *testing.T) {
 		}
 		paths = append(paths, strings.Join(parts, " "))
 	}
-	if strings.Join(paths, ",") != "children,commands,db info,descendants,get,init,lineage,parent,resolve,schema,search,siblings,version" {
+	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,descendants,distance,get,init,lca,lineage,parent,path,resolve,schema,search,siblings,version" {
 		t.Fatal(paths)
 	}
 

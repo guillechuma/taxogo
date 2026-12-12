@@ -69,7 +69,7 @@ func (s *session) names(cmd *cobra.Command, args []string, o nameOptions, resolv
 		if err != nil {
 			return operational(err)
 		}
-		return s.single(cmd, p, m)
+		return single(s, cmd, p, m)
 	}
 	if o.count {
 		n, err := db.CountNames(ctx, o.query)

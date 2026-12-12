@@ -2,7 +2,7 @@
 
 Proposed contract v1. This document specifies observable behavior for implementers and callers. Examples use abbreviated snapshot digests. Commands in the extension section are reserved design directions and stay out of discovery until implemented.
 
-The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
+The implemented subset includes local `init --from`, `db info`, `get`, `search`, `resolve`, `parent`, `lineage`, `children`, `siblings`, `descendants`, `lca`, `path`, `distance`, `contains`, `compare`, `commands`, `schema` and `version` in text and JSON. Initial setup requires a local standard archive. On an existing database, `init` without a source reports the active snapshot. A different archive returns `SNAPSHOT_CONFLICT` (exit 4). Concurrent imports return `DB_BUSY` (exit 5).
 
 The snapshot envelope carries the full digest. For both administrative commands the data fields are `source` (archive basename), `imported_at` (UTC RFC 3339), `index_format` (string), and integer `current_count`, `merged_count` and `deleted_count`. The current limits are 2 GiB compressed, 16 GiB expanded, 4 GiB per member and a 1 MiB scanner buffer per record.
 
@@ -19,7 +19,7 @@ The snapshot envelope carries the full digest. For both administrative commands 
 
 | Invocation | Result | Meaning |
 | --- | --- | --- |
-| `init [--from PATH]` | Snapshot info | Download the standard NCBI taxdump archive or import a local taxdump.tar.gz. Repeating init with an installed active snapshot and no source returns its info. An explicit different source requires a fresh database directory in v0.1. |
+| `init [--from PATH]` | Snapshot info | Import a local taxdump.tar.gz. Automatic downloads are planned. Repeating init with an installed active snapshot and no source returns its info. An explicit different source requires a fresh database directory in v0.1. |
 | `db info` | Snapshot info | Report snapshot, source, import time in UTC, index format and counts of current, merged and deleted IDs. |
 | `version` | Version info | Report binary and contract versions. |
 | `commands` | Command descriptors | List implemented command paths, short descriptions and supported formats in path order. |
@@ -32,6 +32,11 @@ The snapshot envelope carries the full digest. For both administrative commands 
 | `children TAXID` | Page of taxa | Return immediate children only. A leaf returns an empty page. |
 | `siblings TAXID` | Page of taxa | Other children of the same parent. Exclude the canonical input. The root has no siblings. |
 | `descendants TAXID` | Page of taxa | All nodes below the input, excluding the input itself. |
+| `lca A B [C ...]` | One taxon | Deepest node shared by every input lineage. |
+| `path A B` | Page of taxa | Inclusive path from A through the shared ancestor to B. |
+| `distance A B` | Integer in `data.distance` | Parent–child edge count. |
+| `contains A B` | Boolean in `data.contains` | Whether A is B or an ancestor of B. |
+| `compare A B` | One comparison | Canonical endpoints, relationship, shared ancestor and distances. |
 
 Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
 
@@ -42,7 +47,7 @@ TaxIDs are positive decimal integers in the range 1 through 9007199254740991, sa
 | ID state | Query behavior |
 | --- | --- |
 | Current | Use the record as stored. |
-| Merged | Follow redirects to the current ID. Include `redirect: {"from": OLD, "to": CURRENT}` in response metadata, even for projected records or empty pages. |
+| Merged | Follow redirects to the current ID. For single-input commands include `redirect: {"from": OLD, "to": CURRENT}` in response metadata, even for projected records or empty pages. |
 | Deleted | Fail with `DELETED_TAXID`. Never guess a replacement. |
 | Absent | Fail with `UNKNOWN_TAXID` for the selected snapshot. |
 
@@ -76,9 +81,20 @@ Normalize both indexed names and queries with Unicode NFC, locale-independent ca
 
 An agent can retry with `search NAME --exact` and inspect lineages or narrow the class and rank. Fuzzy search, if added, will require explicit opt-in and will never feed automatic resolution.
 
+### Relationships
+
+Every operand is a TaxID in the same snapshot. Merged inputs are resolved before comparison. Multi-input commands report each replacement in an optional top-level `redirects` array, in input order. Each entry has `position` (1-based), `from` and `to`. An invalid, deleted or unknown TaxID fails the entire command and identifies the operand in `error.details.position`.
+
+- `lca` accepts two or more inputs, including repeated IDs. The other relationship commands take exactly two. Ancestors include the input itself.
+- `path` includes the lowest common ancestor once. `--count` counts nodes before pagination, so it equals `distance + 1`. The path retains every intermediate rank. Both `path` and `lca` accept taxon field projections.
+- `distance` counts edges, including edges through unranked nodes. Identical canonical inputs have distance zero. `contains` returns true for identical IDs. Both boolean outcomes exit 0. Text mode prints the bare scalar, TSV adds a column header and JSON wraps it under the command name.
+- `compare` accepts `--fields`. Its default fields are `from_taxid,from_name,to_taxid,to_name,relationship,lca_taxid,lca_name,lca_rank,up,down,distance`. From A to B, `up` counts edges from A to the common ancestor and `down` counts edges from that ancestor to B. Their sum is `distance`.
+
+The relationship describes A relative to B. It is `same` for identical canonical IDs, `ancestor` if A is strictly above B, `descendant` if A is strictly below B, `sibling` if distinct taxa share a direct parent, and `divergent` for all other pairs.
+
 ### Collections and budgets
 
-`search`, `children`, `siblings`, `descendants` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Apply filters and deduplication before pagination.
+`search`, `children`, `siblings`, `descendants`, `path` and `lineage` accept `--limit` (default 50, range 1–1000), `--offset` (default 0, nonnegative) and `--count`. Apply filters and deduplication before pagination.
 
 Children and siblings sort by numeric TaxID. Lineage follows ancestry from root to input. Descendants sort by increasing generation, then numeric TaxID across each whole generation. A positive `--depth N` on descendants visits at most N generations below the input. Omitted or zero means all generations. The projected `depth` field always measures distance from the root.
 
@@ -160,8 +176,6 @@ Build these from the same identity and traversal operations. Each extension need
 | --- | --- |
 | `names ID`, `validate ID` | Enumerate original spellings and classes, or inspect ID state without hiding redirects. |
 | `tree ID` | Include the starting node and render a depth-limited subtree. |
-| `lca ID ID…`, `path A B`, `distance A B` | Deepest shared ancestor, inclusive path with the ancestor once, and edge count. Identical IDs have distance zero. Distance describes classification edges, not evolutionary time. |
-| `contains ANCESTOR ID`, `compare A B` | Inclusive ancestry test and a summary built from shared ancestry and distances. |
 | `stats ID`, `ranks ID` | Explicitly scoped subtree counts by raw rank. Reuse `descendants --count` for simple counts. |
 | `random` | Uniform sampling over filtered current IDs, with a recorded seed and algorithm version. |
 | `update`, `db list`, `serve` | Install a new snapshot, inspect available pins or open a local visualization. |

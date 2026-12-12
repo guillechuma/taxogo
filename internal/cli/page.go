@@ -86,12 +86,12 @@ func (s *session) count(cmd *cobra.Command, n int64) error {
 	return s.respond(cmd, output.Object{"count": n}, text)
 }
 
-func (s *session) single(cmd *cobra.Command, p output.Projection, m taxonomy.Match) error {
+func single[T any](s *session, cmd *cobra.Command, p output.Columns[T], m T) error {
 	if s.json || s.jsonl {
 		return s.respond(cmd, p.Record(m), "")
 	}
 	if s.tsv {
-		return writeTSV(cmd, p, []taxonomy.Match{m})
+		return writeTSV(cmd, p, []T{m})
 	}
 	if err := p.Text(cmd.OutOrStdout(), m); err != nil {
 		return operational(err)
@@ -99,7 +99,7 @@ func (s *session) single(cmd *cobra.Command, p output.Projection, m taxonomy.Mat
 	return nil
 }
 
-func writeTSV(cmd *cobra.Command, p output.Projection, rows []taxonomy.Match) error {
+func writeTSV[T any](cmd *cobra.Command, p output.Columns[T], rows []T) error {
 	if err := p.TSV(cmd.OutOrStdout(), rows); err != nil {
 		return operational(err)
 	}
