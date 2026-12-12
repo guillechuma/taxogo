@@ -33,13 +33,21 @@ type Index struct {
 
 func (i *Index) Close() error { return i.db.Close() }
 
-func Open(ctx context.Context, dir, pin string) (*Index, error) {
+func Directory(dir string) (string, error) {
 	if dir == "" {
 		cache, err := os.UserCacheDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		dir = filepath.Join(cache, "taxogo")
+	}
+	return filepath.Abs(dir)
+}
+
+func Open(ctx context.Context, dir, pin string) (*Index, error) {
+	dir, err := Directory(dir)
+	if err != nil {
+		return nil, err
 	}
 	if pin == "" {
 		data, err := os.ReadFile(filepath.Join(dir, "active"))
@@ -103,4 +111,23 @@ func (i *Index) Lookup(ctx context.Context, id taxonomy.ID) (taxonomy.Taxon, err
 		return t, taxonomy.ErrDeleted
 	}
 	return t, taxonomy.ErrUnknown
+}
+
+type Info struct {
+	Source     string `json:"source"`
+	ImportedAt string `json:"imported_at"`
+	Format     string `json:"index_format"`
+	Current    int64  `json:"current_count"`
+	Merged     int64  `json:"merged_count"`
+	Deleted    int64  `json:"deleted_count"`
+}
+
+func (i *Index) Info(ctx context.Context) (Info, error) {
+	var info Info
+	err := i.db.QueryRowContext(ctx, "SELECT source,imported_at,format,current_count,merged_count,deleted_count FROM metadata").
+		Scan(&info.Source, &info.ImportedAt, &info.Format, &info.Current, &info.Merged, &info.Deleted)
+	if err != nil {
+		return info, ErrCorrupt
+	}
+	return info, nil
 }

@@ -3,8 +3,10 @@ module github.com/guillechuma/taxogo
 go 1.24.3
 
 require (
+	github.com/gofrs/flock v0.12.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
+	golang.org/x/text v0.28.0
 	modernc.org/sqlite v1.38.2
 )
 
