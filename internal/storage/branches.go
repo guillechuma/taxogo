@@ -100,3 +100,9 @@ func (i *Index) BranchPage(ctx context.Context, b Branch, limit, offset int) ([]
 	}
 	return items, false, rows.Err()
 }
+
+// Children satisfies taxonomy.ChildReader using the indexed direct-child path.
+func (i *Index) Children(ctx context.Context, parent taxonomy.ID, limit int) ([]taxonomy.Taxon, error) {
+	children, _, err := i.BranchPage(ctx, Branch{Parent: parent, Depth: 1}, limit, 0)
+	return children, err
+}
