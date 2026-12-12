@@ -22,3 +22,5 @@ export TAXOGO_DB="$testdir/db"
 pin=$(go run ./testdata "$TAXOGO_DB")
 "$bin" resolve human --snapshot "$pin" --json |
     jq -e --arg pin "$pin" '.snapshot == $pin and .data.taxid == 9606'
+# Exercise the benchmark driver without a full dump or a timing threshold.
+go run ./scripts/bench -bin "$bin" -only batch -records 3

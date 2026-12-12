@@ -108,7 +108,7 @@ Use synthetic dumps built from a small readable fixture. Include a self-parentin
 
 ### Performance targets
 
-Treat these as provisional budgets, not measured claims. Use a full snapshot on a documented reference machine with local SSD storage. Record OS, CPU, RAM, Go version, binary size, archive digest, index size and import duration.
+Compare these provisional budgets with the [full-snapshot reference measurements](performance.md). Use a full snapshot on a documented reference machine with local SSD storage. Record OS, CPU, RAM, Go version, binary size, archive digest, index size and import duration.
 
 - Measure at least 100 fresh processes per scenario with a warm filesystem cache. Target p95 below 50 ms for projected `get`, below 100 ms for exact resolution, lineage and the first child page. Include startup and output encoding. Measure genuinely cold filesystem reads separately.
 - Benchmark broad prefixes, deep offsets, exact counts and high-fanout nodes separately. Report latency and peak memory even when results are small.

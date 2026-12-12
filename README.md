@@ -171,12 +171,16 @@ For a table, select columns in output order with `--fields`. TSV includes a head
 ./taxogo search "Homo" --limit 10 --jsonl
 ```
 
+## Measure performance
+
+With `TAXOGO_DB` pointing to a full snapshot and `./taxogo` built, run `go run ./scripts/bench -runs 3 -records 0` for a quick check. The [full benchmark report](docs/performance.md) covers startup, query latency, peak memory, import cost and JSONL throughput.
+
 ## Scope
 
 | Stage | Capabilities |
 | --- | --- |
 | Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
-| Operations and integration | Performance tuning and published releases |
+| Operations and integration | Monitor performance and publish releases |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 
 The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
