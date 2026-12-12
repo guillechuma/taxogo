@@ -40,7 +40,7 @@ func TestNavigation(t *testing.T) {
 	run := func(code int, args ...string) response {
 		t.Helper()
 		var out, stderr bytes.Buffer
-		status := cli.Run(t.Context(), append(args, "--json"), &out, &stderr)
+		status := cli.Run(t.Context(), append(args, "--json"), nil, &out, &stderr)
 		if status != code || (code == 0 && stderr.Len() != 0) || (code != 0 && out.Len() != 0) {
 			t.Fatalf("%v: status %d, stdout %s, stderr %s", args, status, out.String(), stderr.String())
 		}

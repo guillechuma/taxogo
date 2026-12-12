@@ -15,7 +15,7 @@ import (
 )
 
 type session struct {
-	json, jsonl, tsv         bool
+	json, jsonl, tsv, stdin  bool
 	dir, pin, snapshot, from string
 	redirect                 output.Object
 }
@@ -62,10 +62,11 @@ func operational(err error) error {
 	return &failure{"IO_ERROR", 5, err}
 }
 
-func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
+func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 	s := &session{}
 	root := s.command()
 	root.SetArgs(args)
+	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(stderr)
 	err := root.ExecuteContext(ctx)
@@ -74,6 +75,9 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if err == nil {
 		return 0
+	}
+	if err == errPartial {
+		return 6
 	}
 	var f *failure
 	if !errors.As(err, &f) {
@@ -90,16 +94,7 @@ func Run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if s.json || s.jsonl {
 		obj := output.Envelope(s.snapshot)
-		problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
-		var ambiguous *taxonomy.Ambiguous
-		if errors.As(f.err, &ambiguous) {
-			candidates := make([]output.Object, 0, len(ambiguous.Items))
-			for _, m := range ambiguous.Items {
-				candidates = append(candidates, output.Object{"taxid": m.ID, "name": m.Name})
-			}
-			problem["details"] = output.Object{"candidates": candidates, "has_more": ambiguous.More}
-		}
-		obj["error"] = problem
+		obj["error"] = f.problem()
 		output.JSON(stderr, obj)
 	} else {
 		fmt.Fprintf(stderr, "%s: %s\n", f.code, f)
@@ -124,9 +119,21 @@ func (s *session) command() *cobra.Command {
 		queries = append(queries, s.taxonCommand(spec))
 	}
 	for _, cmd := range queries {
+		if cmd.Name() == "get" || cmd.Name() == "resolve" {
+			cmd.Example = "  taxogo " + cmd.Name() + " --stdin --jsonl < operands.txt"
+			cmd.Flags().BoolVar(&s.stdin, "stdin", false, "read one operand per line (requires --jsonl, no positional input)")
+			cmd.Args = func(c *cobra.Command, args []string) error {
+				if s.stdin {
+					if !s.jsonl || len(args) > 0 {
+						return errors.New("--stdin requires --jsonl and no positional input")
+					}
+					return nil
+				}
+				return cobra.ExactArgs(1)(c, args)
+			}
+		}
 		cmd.Flags().BoolVar(&s.jsonl, "jsonl", false, "write one JSON envelope per input")
 		cmd.Flags().BoolVar(&s.tsv, "tsv", false, "write a tab-separated table with a header")
-
 	}
 	root.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
 		if (s.json && s.jsonl) || (s.tsv && (s.json || s.jsonl)) {
@@ -174,4 +181,18 @@ func (s *scalar) Set(value string) error {
 	}
 	s.seen = true
 	return s.Value.Set(value)
+}
+
+func (f *failure) problem() output.Object {
+	problem := output.Object{"code": f.code, "message": f.Error(), "retryable": f.code == "DB_BUSY"}
+	var ambiguous *taxonomy.Ambiguous
+	if errors.As(f.err, &ambiguous) {
+		candidates := make([]output.Object, 0, len(ambiguous.Items))
+		for _, m := range ambiguous.Items {
+			candidates = append(candidates, output.Object{"taxid": m.ID, "name": m.Name})
+		}
+		problem["details"] = output.Object{"candidates": candidates, "has_more": ambiguous.More}
+	}
+
+	return problem
 }

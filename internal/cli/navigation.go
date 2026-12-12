@@ -34,7 +34,7 @@ func (s *session) taxonCommand(spec taxonSpec) *cobra.Command {
 	var opts taxonOptions
 	cmd := &cobra.Command{Use: spec.name + " TAXID", Short: spec.summary, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return s.taxon(cmd, args[0], opts)
+			return s.taxon(cmd, args, opts)
 		}}
 	f := cmd.Flags()
 	f.StringVar(&opts.fields, "fields", output.Defaults, "comma-separated taxon fields")
@@ -49,7 +49,7 @@ func (s *session) taxonCommand(spec taxonSpec) *cobra.Command {
 	return cmd
 }
 
-func (s *session) taxon(cmd *cobra.Command, arg string, o taxonOptions) error {
+func (s *session) taxon(cmd *cobra.Command, args []string, o taxonOptions) error {
 	if cmd.Annotations["ordering"] != "" {
 		if err := o.validate(cmd); err != nil {
 			return err
@@ -65,7 +65,10 @@ func (s *session) taxon(cmd *cobra.Command, arg string, o taxonOptions) error {
 	if err != nil {
 		return &failure{"INVALID_FIELD", 2, err}
 	}
-	id, err := taxonomy.ParseID(arg)
+	if s.stdin {
+		return s.batch(cmd, p, taxonomy.NameQuery{})
+	}
+	id, err := taxonomy.ParseID(args[0])
 	if err != nil {
 		return operational(err)
 	}

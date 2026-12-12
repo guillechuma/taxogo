@@ -1,15 +1,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/guillechuma/taxogo/internal/testfixture"
 )
@@ -176,6 +180,51 @@ func TestCLI(t *testing.T) {
 	if text := run(0, "resolve", "shared", "--rank", "species", "--fields", "name"); text != "name\tHomo sapiens\n" {
 		t.Fatal(text)
 	}
+	t.Run("stream before EOF", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, "get", "--stdin", "--jsonl", "--fields", "taxid")
+		in, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(out)
+		for i, input := range []string{"9606", "bad", "1"} {
+			if _, err = io.WriteString(in, input+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := reader.ReadBytes('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			var line object
+			if err = json.Unmarshal(raw, &line); err != nil || line["line"] != float64(i+1) || (line["error"] != nil) != (i == 1) {
+				t.Fatalf("invalid response %s", raw)
+			}
+		}
+		if err = in.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = reader.ReadByte(); err != io.EOF {
+			t.Fatal("extra output", err)
+		}
+		var exit *exec.ExitError
+		if err = cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 6 {
+			t.Fatal(err)
+		}
+	})
+	for _, args := range [][]string{{"get", "--stdin", "--json"}, {"resolve", "human", "--stdin", "--jsonl"}, {"search", "--stdin", "--jsonl"}, {"get", "--jsonl", "--json", "9606"}} {
+		if decode(run(2, args...))["error"].(object)["code"] != "USAGE" {
+			t.Fatal(args)
+		}
+	}
 	if err := os.Remove(filepath.Join(db, "active")); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +244,19 @@ func TestCLI(t *testing.T) {
 	}
 	if decode(run(2, "search", "  ", "--json"))["error"].(object)["code"] != "INVALID_NAME" {
 		t.Fatal("expected invalid name")
+	}
+	for _, name := range []string{"get", "resolve", "lineage", "version"} {
+		d := decode(run(0, "schema", name, "--json"))["data"].(object)
+		stream := name == "get" || name == "resolve"
+		if d["supports_stdin"] != stream || (d["stdin"] != nil) != stream {
+			t.Fatal(name, d)
+		}
+		if stream && d["stdin"].(object)["line_schema"] == nil {
+			t.Fatal(name, d)
+		}
+		if (len(d["formats"].([]any)) == 4) != (name != "version") {
+			t.Fatal(name, d)
+		}
 	}
 	listing := decode(run(0, "commands", "--json"))
 	var paths []string

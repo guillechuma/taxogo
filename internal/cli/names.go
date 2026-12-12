@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-
 	"unicode/utf8"
 
 	"github.com/guillechuma/taxogo/internal/output"
@@ -20,7 +19,7 @@ type nameOptions struct {
 func (s *session) nameCommand(resolve bool) *cobra.Command {
 	var opts nameOptions
 	c := &cobra.Command{Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		return s.names(cmd, args[0], opts, resolve)
+		return s.names(cmd, args, opts, resolve)
 	}}
 	f := c.Flags()
 	f.StringVar(&opts.fields, "fields", output.MatchDefaults, "comma-separated match fields")
@@ -38,11 +37,7 @@ func (s *session) nameCommand(resolve bool) *cobra.Command {
 	return c
 }
 
-func (s *session) names(cmd *cobra.Command, name string, o nameOptions, resolve bool) error {
-	o.query.Key = taxonomy.NormalizeName(name)
-	if o.query.Key == "" || !utf8.ValidString(name) {
-		return &failure{"INVALID_NAME", 2, errors.New("expected a nonempty UTF-8 name")}
-	}
+func (s *session) names(cmd *cobra.Command, args []string, o nameOptions, resolve bool) error {
 	f := cmd.Flags()
 	if (f.Changed("rank") && o.query.Rank == "") || (f.Changed("name-class") && o.query.Class == "") {
 		return errors.New("rank and name class cannot be empty")
@@ -55,6 +50,12 @@ func (s *session) names(cmd *cobra.Command, name string, o nameOptions, resolve 
 	p, err := output.MatchFields.Select(o.fields)
 	if err != nil {
 		return &failure{"INVALID_FIELD", 2, err}
+	}
+	if s.stdin {
+		return s.batch(cmd, p, o.query)
+	}
+	if err := setName(&o.query, args[0]); err != nil {
+		return err
 	}
 	ctx := cmd.Context()
 	db, err := storage.Open(ctx, s.dir, s.pin)
@@ -82,4 +83,12 @@ func (s *session) names(cmd *cobra.Command, name string, o nameOptions, resolve 
 		return operational(err)
 	}
 	return s.page(cmd, p, matches, o.limit, o.offset)
+}
+
+func setName(q *taxonomy.NameQuery, name string) error {
+	q.Key = taxonomy.NormalizeName(name)
+	if q.Key == "" || !utf8.ValidString(name) {
+		return &failure{"INVALID_NAME", 2, errors.New("expected a nonempty UTF-8 name")}
+	}
+	return nil
 }

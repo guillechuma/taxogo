@@ -33,7 +33,7 @@ The snapshot envelope carries the full digest. For both administrative commands 
 | `siblings TAXID` | Page of taxa | Other children of the same parent. Exclude the canonical input. The root has no siblings. |
 | `descendants TAXID` | Page of taxa | All nodes below the input, excluding the input itself. |
 
-Administrative and discovery commands support text and JSON. JSONL and TSV are planned for query commands. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
+Administrative and discovery commands support text and JSON. All query commands also support JSONL and TSV. Only `get` and `resolve` accept batch input. Only queries and `db info` accept a snapshot pin. Storage options have no effect on discovery.
 
 ### Identity before traversal
 
@@ -103,16 +103,16 @@ This illustrative page assumes more matches. Fetch one extra result to detect co
 
 **JSON Lines** writes one complete response envelope per input, including a bounded array for a collection. A positional query produces one line. This preserves empty pages and continuation metadata. Batch mode supports `get` and `resolve` in v0.1. Use `--stdin --jsonl` with no positional input. No implicit header, CSV parser or comment syntax.
 
-- Accept one UTF-8 operand per line, LF or CRLF, including a final unterminated line. Strip only the line ending. Empty lines, invalid UTF-8 and operands over 64 KiB are item errors. Drain oversized lines with bounded memory.
+- Accept one UTF-8 operand per line, LF or CRLF, including a final unterminated line. Strip only the line ending. Empty lines, invalid UTF-8 and operands over 64 KiB are item errors. Oversized lines return `INPUT_TOO_LONG` and are drained with bounded memory. Empty and invalid UTF-8 operands return `INVALID_NAME` or `INVALID_TAXID`.
 - Echo the 1-based `line` number on each envelope. Keep input order and duplicates. Flush each result so a caller can consume output while feeding the next operand.
-- Item errors go to stdout in place of that item's success, with `error` replacing `data`. Continue processing. Empty input succeeds with zero lines. Fatal command errors go to stderr and end the stream. Previously written lines remain valid. Check the process exit code.
+- Item errors go to stdout in place of that item's success, with `error` replacing `data`. Continue processing. Empty input succeeds with zero lines. Fatal command errors go to stderr and end the stream. Previously written lines remain valid. Check the process exit code. The descriptor at `schema get --json` or `schema resolve --json` includes the schema for each batch response under `data.stdin.line_schema`.
 
 ```jsonl
 {"schema_version":1,"snapshot":"sha256:abc…","line":1,"data":{"taxid":9606}}
 {"schema_version":1,"snapshot":"sha256:abc…","line":2,"error":{"code":"INVALID_TAXID","message":"Expected a positive decimal TaxID.","retryable":false}}
 ```
 
-**TSV** writes a header in requested field order and one row per result. Empty collections retain the header. Use LF endings, decimal integers, lowercase booleans and `\N` for null. Escape backslash, tab, LF and CR as `\\`, `\t`, `\n` and `\r`. TSV omits envelope metadata. Warn on stderr for redirects and additional pages. Use JSON for automated pagination and provenance.
+**TSV** writes a header in requested field order and one row per result. Empty collections and a root parent lookup emit only the header. Counts use a single `count` column. Use LF endings, decimal integers, lowercase booleans and `\N` for null. Escape backslash, tab, LF and CR as `\\`, `\t`, `\n` and `\r`. TSV omits envelope metadata. Warn on stderr for redirects and additional pages. Use JSON for automated pagination and provenance.
 
 ## Recovery
 

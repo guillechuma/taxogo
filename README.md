@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation and command discovery in text and JSON. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports local imports, name and TaxID queries, hierarchy navigation and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Import an NCBI snapshot
 
@@ -80,44 +80,32 @@ The unit of work is a small, predictable query. Ask for a name and get candidate
 4. **Composable.** Select fields, stream batches through standard input and use JSON, JSON Lines or TSV.
 5. **Reproducible.** Pin a snapshot, use deterministic ordering and record the data and contract versions with results.
 
-## Planned first-release workflow
+## Stream queries and export tables
 
-The remaining examples illustrate the target contract, including commands and formats still under development.
-
-```sh
-taxogo init
-taxogo db info --json
-taxogo search "human" --limit 5 --json
-taxogo resolve "Homo sapiens" --fields taxid,name --json
-taxogo get 9606 --fields taxid,name,rank,parent --json
-taxogo lineage 9606 --fields name,rank --tsv
-taxogo children 9605 --limit 10 --json
-```
-
-The proposed `get` result has a small record inside a versioned response. Snapshot IDs are abbreviated in documentation.
-
-```json
-{
-  "schema_version": 1,
-  "snapshot": "sha256:abc…",
-  "data": {"taxid": 9606, "name": "Homo sapiens", "rank": "species", "parent": 9605}
-}
-```
-
-An agent can inspect the interface before opening a database and process many inputs in one invocation.
+Use `--stdin --jsonl` with `get` or `resolve`. Send one plain UTF-8 TaxID or name per line. The process opens one snapshot and writes a JSON response as soon as each lookup completes.
 
 ```sh
-taxogo commands --json
-taxogo schema get --json
-printf '9606\n9598\n10090\n' | taxogo get --stdin --fields taxid,name --jsonl
+printf '9606\n9598\n10090\n' | ./taxogo get --stdin --fields taxid,name --jsonl
+printf 'human\nmouse\n' | ./taxogo resolve --stdin --rank species --jsonl
+./taxogo schema resolve --json
+```
+
+Each response includes a 1-based `line` and either `data` or `error`. Inputs stay in order, including duplicates. An invalid or ambiguous operand produces an error on its own line and processing continues. **Exit 6** means the batch finished with item errors. Fatal errors go to stderr. The [CLI contract](docs/cli.md#wire-formats) describes input limits and recovery.
+
+For a table, select columns in output order with `--fields`. TSV includes a header and uses `\N` for null. A TSV page with more results prints a continuation warning on stderr. Use JSON or JSON Lines to retain the snapshot ID, redirects and pagination metadata.
+
+```sh
+./taxogo lineage 9606 --fields taxid,name,rank --tsv
+./taxogo children 9605 --fields name,rank --tsv
+./taxogo search "Homo" --limit 10 --jsonl
 ```
 
 ## Scope
 
-| Stage | Planned capabilities |
+| Stage | Capabilities |
 | --- | --- |
-| First usable release | Import and inspect a snapshot, get a taxon, search and resolve names, navigate lineage and children, discover schemas, process batches and recover from errors |
-| Deeper exploration | Names, parent, siblings, descendants, common ancestors, paths, comparisons, counts and statistics |
+| Available now | Import and inspect a snapshot, get a taxon, search and resolve names, navigate parents, lineages, children, siblings and descendants, count results, discover schemas, process batches and recover from errors |
+| Deeper exploration | Name lists, common ancestors, paths, comparisons and subtree statistics |
 | Operations and integration | Snapshot updates and selection, richer discovery, an agent skill, performance tuning and distribution |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 

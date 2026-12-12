@@ -53,7 +53,7 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		d := summary(c)
 		d["arguments"] = strings.Fields(c.Use)[1:]
 		d["requires_db"] = c.Flags().Lookup("snapshot") != nil
-		d["supports_stdin"] = false
+		d["supports_stdin"] = c.Flags().Lookup("stdin") != nil
 		d["error_schema"] = errorSchema()
 		options := output.Object{}
 		describe := func(f *pflag.Flag) {
@@ -127,6 +127,23 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 			}
 			d["success_schema"] = schema
 			d["error_codes"] = []string{"USAGE", "INVALID_FIELD", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
+		}
+		if c.Flags().Lookup("stdin") != nil {
+			options["--stdin"].(output.Object)["requires"] = []string{"--jsonl"}
+			d["stdin"] = output.Object{
+				"encoding": "UTF-8", "operand_per_line": true, "max_operand_bytes": maxOperand,
+				"positional_arguments": 0, "partial_failure_exit": 6,
+				"line_schema": output.Object{
+					"$schema": "https://json-schema.org/draft/2020-12/schema",
+					"type":    "object", "required": []string{"line"},
+					"properties": output.Object{"line": output.Object{"type": "integer", "minimum": 1}},
+					"oneOf":      []any{d["success_schema"], d["error_schema"]},
+				},
+			}
+			d["error_codes"] = append(d["error_codes"].([]string), "INPUT_TOO_LONG")
+		}
+		if s.json {
+			return s.respond(cmd, d, "")
 		}
 		text, err := json.MarshalIndent(d, "", "  ")
 		if err != nil {
