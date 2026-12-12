@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 
 	"github.com/guillechuma/taxogo/internal/importer"
 	"github.com/guillechuma/taxogo/internal/output"
@@ -13,6 +14,19 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
+
+// Set by release builds. Versioned go installs already carry a module version.
+var releaseVersion string
+
+func version() string {
+	if releaseVersion != "" {
+		return releaseVersion
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
+}
 
 type session struct {
 	sample                   output.Object
@@ -116,7 +130,8 @@ func (s *session) command() *cobra.Command {
 		&cobra.Command{Use: "commands", Short: "List available commands", Args: cobra.NoArgs, RunE: s.commands},
 		&cobra.Command{Use: "schema COMMAND [SUBCOMMAND]", Short: "Describe an available command", Args: cobra.RangeArgs(1, 2), RunE: s.schema},
 		&cobra.Command{Use: "version", Short: "Show binary and contract versions", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-			return s.respond(cmd, output.Object{"version": "dev", "schema_versions": []int{1}}, "taxogo dev (schema 1)\n")
+			v := version()
+			return s.respond(cmd, output.Object{"version": v, "schema_versions": []int{1}}, "taxogo "+v+" (schema 1)\n")
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
 	search, resolve := s.nameCommand(false), s.nameCommand(true)

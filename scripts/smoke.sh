@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+version=${1:?expected a packaged version}
+dir="dist/$version"
+testdir=$(mktemp -d)
+trap 'rm -rf "$testdir"' EXIT
+(cd "$dir" && shasum -a 256 -c SHA256SUMS)
+archive="$dir/taxogo_${version}_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
+tar -xzf "$archive" -C "$testdir"
+export CODEX_HOME="$testdir/codex home"
+"$testdir/scripts/install-skill.sh"
+if "$testdir/scripts/install-skill.sh" 2>/dev/null; then
+    echo "Skill installer accepted an existing destination" >&2
+    exit 1
+fi
+diff -r skills/taxogo "$CODEX_HOME/skills/taxogo"
+bin="$testdir/taxogo"
+"$bin" version --json | jq -e --arg v "$version" '.data.version == $v'
+export TAXOGO_DB="$testdir/db"
+pin=$(go run ./testdata "$TAXOGO_DB")
+"$bin" resolve human --snapshot "$pin" --json |
+    jq -e --arg pin "$pin" '.snapshot == $pin and .data.taxid == 9606'

@@ -18,6 +18,22 @@ export TAXOGO_DB="$HOME/.taxogo"
 
 On first use, `init` downloads the [NCBI taxdump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz), checks the transfer against NCBI’s published checksum and builds a read-only SQLite index. Later calls reuse the active snapshot offline. To start from an existing compressed archive, use `./taxogo init --from /path/to/taxdump.tar.gz`.
 
+## Install for agents
+
+From this checkout, install the executable into a directory on your PATH and add the [TaxoGo skill](skills/taxogo/SKILL.md) to Codex.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+GOBIN="$HOME/.local/bin" go install ./cmd/taxogo
+export PATH="$HOME/.local/bin:$PATH"
+taxogo version --json
+./scripts/install-skill.sh
+```
+
+Keep that directory on the agent’s PATH and set `TAXOGO_DB` to the same directory used during initialization. The installer writes to `$CODEX_HOME/skills/taxogo` (default `~/.codex/skills/taxogo`) and refuses to replace an existing skill. It leaves the database untouched. Start a new session and try “Use $taxogo to resolve human, show its lineage and report the snapshot ID.”
+
+For a packaged binary, follow the [archive installation instructions](docs/releases.md). Other agents can read the skill directly. The CLI exposes the same discovery commands without a skill.
+
 ## Manage snapshots
 
 ```sh
@@ -159,8 +175,8 @@ For a table, select columns in output order with `--fields`. TSV includes a head
 
 | Stage | Capabilities |
 | --- | --- |
-| Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches and recover from errors |
-| Operations and integration | Richer discovery, an agent skill, performance tuning and distribution |
+| Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
+| Operations and integration | Performance tuning and published releases |
 | Visualization | Terminal trees, Newick export and an optional local browser launched with `taxogo serve` |
 
 The browser belongs in this repository. It will share the Go query engine and load small subtrees on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.

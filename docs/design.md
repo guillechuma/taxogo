@@ -121,5 +121,5 @@ Treat these as provisional budgets, not measured claims. Use a full snapshot on 
 2. **Local data.** Implement archive import, validation, snapshot selection, `init` and `db info`. Verify repeatable offline setup before adding downloads.
 3. **First usable release.** Add matching, resolution, lineage, children, paging, batch input and remaining output modes. Run the complete agent workflow and record the full-dump benchmark baseline.
 4. **Relationships.** Add the [extension primitives](cli.md#extensions-after-v01) incrementally, each with a descriptor, examples and regression tests.
-5. **Operations and integration.** Maintain explicit updates and snapshot listing. Add an agent skill generated or checked against discovery. Consider MCP only when a client needs it.
+5. **Operations and integration.** Maintain explicit updates and snapshot listing. Exercise the [agent skill](../skills/taxogo/SKILL.md) against discovery and test [release packages](releases.md) before distribution. Consider MCP only when a client needs it.
 6. **Visualization.** Start with bounded terminal trees and Newick export. Later embed a lightweight HTML/JS browser in the same binary. Bind to loopback by default, serve read-only queries and load children on demand. Keep layout and rendering out of the domain package. No frontend build or browser process in the ordinary query path.
