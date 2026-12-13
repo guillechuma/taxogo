@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,10 +47,25 @@ func TestServe(t *testing.T) {
 	run(2, "serve", "01")
 	run(4, "serve")
 	archive := filepath.Join(dir, "data.tar.gz")
-	if err := testfixture.Archive(archive, testfixture.Members()); err != nil {
+	members := testfixture.Members()
+	// The inputs alone fit the budget, but their shared parent needs one more node.
+	var nodes, names strings.Builder
+	var tips []string
+	for i := range 1000 {
+		id := strconv.Itoa(20000 + i)
+		tips = append(tips, id)
+		nodes.WriteString(testfixture.Node(id, "1", "species"))
+		names.WriteString(id + "\t|\tTip " + id + "\t|\t\t|\tscientific name\t|\n")
+	}
+	members["nodes.dmp"] += nodes.String()
+	members["names.dmp"] += names.String()
+	if err := testfixture.Archive(archive, members); err != nil {
 		t.Fatal(err)
 	}
 	run(0, "init", "--from", archive)
+	if out := run(2, append([]string{"serve", "--json"}, tips...)...); !strings.Contains(out, `"code":"TREE_LIMIT"`) || strings.Contains(out, "http://") || strings.Contains(out, "increase the limit") {
+		t.Fatal(out)
+	}
 	run(4, "serve", "--snapshot", "sha256:"+strings.Repeat("0", 64))
 	run(3, "serve", "102")
 	run(2, "serve", "--selection")

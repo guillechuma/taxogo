@@ -100,6 +100,9 @@ func (s *session) prepareSelection(cmd *cobra.Command, db *storage.Index, ids []
 		return 0, "", operational(err)
 	}
 	tree, err := sel.ConnectingTree(cmd.Context(), db, taxonomy.MaxTreeNodes)
+	if errors.Is(err, taxonomy.ErrConnectionLimit) {
+		return 0, "", &failure{"TREE_LIMIT", 2, fmt.Errorf("the full connection exceeds %d nodes. Select fewer taxa", taxonomy.MaxTreeNodes)}
+	}
 	if err != nil {
 		return 0, "", operational(err)
 	}
