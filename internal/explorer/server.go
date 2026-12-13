@@ -113,6 +113,8 @@ func (s *Server) handler(host string) http.Handler {
 				issue(w, pin, 400, "USAGE", err.Error())
 			case invalidName:
 				issue(w, pin, 400, "INVALID_NAME", err.Error())
+			case taxonomy.ErrConnectionLimit:
+				issue(w, pin, 400, "TREE_LIMIT", "The full connection exceeds 1,000 nodes. Remove a taxon to try again.")
 			case taxonomy.ErrInvalid:
 				issue(w, pin, 400, "INVALID_TAXID", err.Error())
 			case taxonomy.ErrDeleted:
@@ -123,6 +125,14 @@ func (s *Server) handler(host string) http.Handler {
 				issue(w, pin, 500, "INDEX_CORRUPT", "Check the installed index.")
 			default:
 				issue(w, pin, 500, "IO_ERROR", "Could not read the pinned snapshot.")
+			}
+			return
+		}
+		if res.bundle != nil {
+			h.Set("Content-Type", "application/zip")
+			h.Set("Content-Disposition", `attachment; filename="selection.zip"`)
+			if err := res.bundle(w); err != nil {
+				panic(http.ErrAbortHandler)
 			}
 			return
 		}

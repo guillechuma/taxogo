@@ -177,3 +177,11 @@ func TreeNodes(tree taxonomy.Tree, fields Columns[*taxonomy.TreeNode]) []Object 
 func TreeRecord(tree taxonomy.Tree, depth, limit int, fields Columns[*taxonomy.TreeNode]) Object {
 	return Object{"root": tree.Root.ID, "depth": depth, "limit": limit, "truncated": tree.Truncated, "nodes": TreeNodes(tree, fields)}
 }
+
+func ConnectionRecord(tree taxonomy.Tree, ids []taxonomy.ID, limit int, fields Columns[*taxonomy.TreeNode]) Object {
+	data := Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": TreeNodes(tree, fields)}
+	if tree.Simplified {
+		data["simplified"] = true
+	}
+	return data
+}

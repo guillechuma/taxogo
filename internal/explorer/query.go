@@ -3,6 +3,7 @@ package explorer
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 type result struct {
 	envelope output.Object
 	newick   string
+	bundle   func(io.Writer) error
 }
 
 var invalid = errors.New("invalid explorer parameters")
@@ -30,6 +32,7 @@ var params = map[string]string{
 	"names":    "id offset limit",
 	"search":   "q rank class exact offset limit",
 	"tree":     "id depth limit format",
+	"subtree":  "ids simplify format",
 	"compare":  "id to",
 	"path":     "id to limit offset",
 }
@@ -68,6 +71,8 @@ func (s *Server) query(ctx context.Context, op string, q url.Values) (result, er
 	obj := output.Envelope(db.Snapshot)
 	res.envelope = obj
 	switch op {
+	case "subtree":
+		return s.connection(ctx, q)
 	case "session":
 		info, err := db.Info(ctx)
 		if err != nil {
@@ -182,5 +187,48 @@ func (s *Server) query(ctx context.Context, op string, q url.Values) (result, er
 		matches[i].Taxon = t
 	}
 	output.Page(obj, output.TaxonFields, matches, more, limit, offset)
+	return res, nil
+}
+
+func (s *Server) connection(ctx context.Context, q url.Values) (result, error) {
+	if !q.Has("ids") || strings.Count(q.Get("ids"), ",") >= taxonomy.MaxSelectionInputs ||
+		q.Has("simplify") && q.Get("simplify") != "true" || q.Has("format") && q.Get("format") != "bundle" {
+		return result{}, invalid
+	}
+	var ids []taxonomy.ID
+	for raw := range strings.SplitSeq(q.Get("ids"), ",") {
+		id, err := taxonomy.ParseID(raw)
+		if err != nil {
+			return result{}, err
+		}
+		ids = append(ids, id)
+	}
+	sel, err := taxonomy.Select(ctx, s.Index, ids)
+	if err != nil {
+		var input *taxonomy.InputError
+		if errors.As(err, &input) {
+			return result{}, input.Err
+		}
+		return result{}, err
+	}
+	tree, err := sel.ConnectingTree(ctx, s.Index, taxonomy.MaxTreeNodes)
+	if err != nil {
+		return result{}, err
+	}
+	fields := output.ConnectionFields
+	if q.Has("simplify") {
+		tree = tree.Simplify()
+		fields = output.SimplifiedFields
+	}
+	obj := output.Envelope(s.Index.Snapshot)
+	if redirects := output.Redirects(sel); len(redirects) > 0 {
+		obj["redirects"] = redirects
+	}
+	res := result{envelope: obj}
+	if q.Has("format") {
+		fields = output.ExportFields(output.SimplifiedFields)
+		res.bundle = func(w io.Writer) error { return output.TreeBundle(w, tree, obj, fields) }
+	}
+	obj["data"] = output.ConnectionRecord(tree, ids, taxonomy.MaxTreeNodes, fields)
 	return res, nil
 }

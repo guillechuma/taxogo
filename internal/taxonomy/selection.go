@@ -6,6 +6,9 @@ import (
 	"fmt"
 )
 
+// MaxSelectionInputs bounds a connecting tree request before alias resolution.
+const MaxSelectionInputs = 1000
+
 var ErrEmptySelection = errors.New("select at least one TaxID")
 
 // InputError identifies the first failing operand using the CLI's one-based positions.

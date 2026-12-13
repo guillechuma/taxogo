@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const maxSelectionInputs = 1000
+const maxSelectionInputs = taxonomy.MaxSelectionInputs
 
 func (s *session) treeCommand(connect bool) *cobra.Command {
 	var depth, limit int
@@ -138,10 +138,7 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 		case s.json || s.jsonl || bundle:
 			var data output.Object
 			if connect {
-				data = output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}
-				if tree.Simplified {
-					data["simplified"] = true
-				}
+				data = output.ConnectionRecord(tree, ids, limit, p)
 			} else {
 				data = output.TreeRecord(tree, depth, limit, p)
 			}

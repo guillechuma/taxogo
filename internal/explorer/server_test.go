@@ -78,21 +78,25 @@ func TestPinnedBrowser(t *testing.T) {
 	}
 	const fields = " --fields taxid,name,rank,parent,depth,child_count,is_leaf"
 	for path, command := range map[string]string{
-		"get?id=101":                "get 101" + fields,
-		"lineage?id=9606&limit=2":   "lineage 9606 --limit 2" + fields,
-		"children?id=1":             "children 1" + fields,
-		"search?q=Homo&limit=1":     "search Homo --limit 1",
-		"names?id=101&offset=1":     "names 101 --offset 1",
-		"tree?id=1&depth=1":         "tree 1 --depth 1",
-		"tree?id=101&format=newick": "tree 101 --newick",
-		"compare?id=101&to=100":     "compare 101 100",
-		"path?id=101&to=101":        "path 101 101" + fields,
-		"compare?id=1&to=101":       "compare 1 101",
-		"path?id=101&to=1":          "path 101 1" + fields,
+		"subtree?ids=1,101,9606":                        "subtree 1 101 9606",
+		"subtree?ids=1,101&simplify=true":               "subtree 1 101 --simplify",
+		"subtree?ids=101":                               "subtree 101",
+		"subtree?ids=1,101&simplify=true&format=bundle": "subtree 1 101 --simplify --bundle",
+		"get?id=101":                                    "get 101" + fields,
+		"lineage?id=9606&limit=2":                       "lineage 9606 --limit 2" + fields,
+		"children?id=1":                                 "children 1" + fields,
+		"search?q=Homo&limit=1":                         "search Homo --limit 1",
+		"names?id=101&offset=1":                         "names 101 --offset 1",
+		"tree?id=1&depth=1":                             "tree 1 --depth 1",
+		"tree?id=101&format=newick":                     "tree 101 --newick",
+		"compare?id=101&to=100":                         "compare 101 100",
+		"path?id=101&to=101":                            "path 101 101" + fields,
+		"compare?id=1&to=101":                           "compare 1 101",
+		"path?id=101&to=1":                              "path 101 1" + fields,
 	} {
 		got := get("/api/"+path, 200, nil)
 		args := append(strings.Fields(command), "--snapshot", pin, "--db", dir)
-		if !strings.Contains(command, "--newick") {
+		if !strings.Contains(command, "--newick") && !strings.Contains(command, "--bundle") {
 			args = append(args, "--json")
 		}
 		var out, diagnostics bytes.Buffer
@@ -100,7 +104,7 @@ func TestPinnedBrowser(t *testing.T) {
 			t.Errorf("%s: %s vs %s (%s)", path, got, out.String(), diagnostics.String())
 		}
 	}
-	for _, path := range []string{"update", "get?id=1&id=2", "tree?id=1&limit=1001", "search?q=", "get?id=01", "names?id=1&db=other", "children?id=1&offset=-1"} {
+	for _, path := range []string{"subtree", "subtree?ids=1,,2", "subtree?ids=1&ids=2", "subtree?ids=1&simplify=false", "subtree?ids=1&format=json", "subtree?ids=" + strings.Repeat("1,", 1000) + "1", "update", "get?id=1&id=2", "tree?id=1&limit=1001", "search?q=", "get?id=01", "names?id=1&db=other", "children?id=1&offset=-1"} {
 		get("/api/"+path, 400, nil)
 	}
 	for id, code := range map[string]string{"102": "DELETED_TAXID", "999": "UNKNOWN_TAXID"} {
