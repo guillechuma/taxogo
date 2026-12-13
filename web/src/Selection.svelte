@@ -9,12 +9,19 @@
   import Command from './Command.svelte'
   import TaxonList from './TaxonList.svelte'
 
-  type Node = Identity & { parent: number | null; selected: boolean; collapsed_taxids?: number[] }
-  type Connection = { nodes: Node[]; root: number }
+  import {
+    launchCommand,
+    selectionHash,
+    type Prepared,
+    type ConnectionNode as Node,
+    type Connection,
+  } from './lib/selection'
   let {
-    entries = $bindable(),
+    entries,
+    prepared,
+    apply,
     simple = $bindable(),
-    feedback = $bindable(),
+    feedback,
     add,
     remove,
     clear,
@@ -23,6 +30,8 @@
     focus,
   }: {
     entries: Entry[]
+    prepared?: Prepared
+    apply: (result: Prepared) => void
     simple: boolean
     feedback: string
     add: (n: Identity, id?: string) => void
@@ -58,6 +67,10 @@
     downloadError = ''
     data = undefined
     if (!args.ids) return
+    if (prepared?.entries === entries && prepared.simple === simple) {
+      data = prepared.tree
+      return () => request.abort()
+    }
     query<Connection>('subtree', args, request.signal)
       .then((result) => {
         if (!request.signal.aborted) data = result.data
@@ -139,10 +152,10 @@
       <div class="line">
         <TaxonList
           {ids}
-          apply={(values, duplicates) => {
-            entries = values
+          {simple}
+          apply={(result) => {
             active = undefined
-            feedback = duplicates ? 'Duplicate inputs skipped: ' + duplicates : ''
+            apply(result)
           }}
         />
         {#if entries.length}<Button onclick={clear}>Clear</Button>{/if}
@@ -180,6 +193,16 @@
     {#if feedback}<p role="status">{feedback}</p>{/if}
     {#if data}
       <div class="actions line">
+        <Command
+          text={location.origin +
+            '/?snapshot=' +
+            encodeURIComponent(snapshot) +
+            '&taxid=' +
+            data.root +
+            selectionHash(entries, simple)}
+          label="Copy link"
+        />
+        <Command text={launchCommand(entries, simple)} label="Copy launch" />
         <Command text={cmd} label="Copy query" />
         <Button class="pill primary" onclick={download}><Download size={15} />Export ZIP</Button>
       </div>
@@ -401,14 +424,18 @@
     text-overflow: ellipsis;
   }
   .actions {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     border-top: 1px solid var(--rule);
     padding-top: 14px;
     justify-content: space-between;
     gap: 6px;
   }
+  .actions :global(code) {
+    grid-column: 1/-1;
+  }
   .actions :global(.pill) {
-    padding: 9px 11px;
+    padding: 9px 5px;
     font-size: 12px;
   }
   .center {

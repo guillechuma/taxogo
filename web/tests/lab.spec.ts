@@ -290,3 +290,65 @@ test('pasted TaxIDs resolve atomically and atlas additions survive navigation', 
   await page.locator('.match').filter({ hasText: '9606' }).first().click()
   await expect(page.locator('.vertex.marked')).toContainText('Homo sapiens')
 })
+
+test('agent readiness launches the pinned selection and browser edits replay', async ({ page }) => {
+  const pin = new URL(url).searchParams.get('snapshot')!
+  const ids = full ? ['9606', '9598', '10090', '7955', '7227'] : ['1', '101', '9606']
+  const kept = full ? ids : ids.slice(0, 2)
+  const child = spawn(bin, ['serve', ...ids, '--snapshot', pin, '--json', '--db', db], { cwd: dir })
+  const lines = createInterface({ input: child.stdout! })
+  try {
+    const [line] = await Promise.race([
+      once(lines, 'line'),
+      once(child, 'exit').then(() => {
+        throw Error('No selection readiness')
+      }),
+    ])
+    const ready = JSON.parse(line)
+    expect(ready.snapshot).toBe(pin)
+    expect(ready.data.inputs).toEqual(ids.map(Number))
+    expect(ready.data.view).toBe('selection')
+    expect(ready.data.root).toBe(full ? 33213 : 1)
+    expect(ready.data.simplified).toBe(true)
+    const calls: string[] = []
+    page.on('request', (req) => calls.push(new URL(req.url()).pathname))
+    await page.goto(ready.data.url)
+    await expect(page.getByRole('radio', { name: /Selection/ })).toBeChecked()
+    await expect(page.locator('.vertex')).toHaveCount(full ? 9 : 2)
+    expect(calls.filter((p) => p === '/api/subtree')).toHaveLength(1)
+    expect(calls).not.toContain('/api/children')
+    if (!full) await expect(page.locator('.items')).toContainText('101 → 9606')
+    await page.getByRole('radio', { name: 'Full' }).click()
+    await expect(page.locator('.vertex')).toHaveCount(full ? 86 : 3)
+    const command = 'taxogo serve --selection ' + kept.join(' ') + ' --full --snapshot ' + pin
+    await expect(page.getByText('Copy launch', { exact: true })).toHaveAttribute('title', command)
+    const link = await page.getByText('Copy link').getAttribute('title')
+    expect(link).toBe(page.url())
+    await page.reload()
+    await expect(page.getByRole('radio', { name: 'Full' })).toBeChecked()
+    await expect(page.locator('.vertex')).toHaveCount(full ? 86 : 3)
+    await page.getByText('NCBI Taxonomy').click()
+    await expect(page.getByText('Copy launch command')).toHaveAttribute('title', command)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Remove Homo sapiens' }).click()
+    await expect(page.locator('.vertex.marked')).toHaveCount(kept.length - 1)
+    await page.reload()
+    await expect(page.locator('.vertex.marked')).toHaveCount(kept.length - 1)
+    await page.getByText('Focus', { exact: true }).click()
+    await expect(page.locator('.dock')).toBeVisible()
+    await expect(page).not.toHaveURL(/#selection/)
+    await page.goBack()
+    await expect(page.getByRole('radio', { name: 'Full' })).toBeChecked()
+    await page.getByText('Living tree', { exact: true }).click()
+    await expect(page.locator('.node').nth(1)).toBeVisible()
+    await page.goto(link!.split('#')[0] + '#selection=1,01')
+    await expect(page.getByRole('alert')).toContainText('input 2')
+  } finally {
+    lines.close()
+    if (child.exitCode === null) {
+      const done = once(child, 'exit')
+      child.kill('SIGINT')
+      await done
+    }
+  }
+})

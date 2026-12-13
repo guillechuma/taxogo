@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { Button } from '@ui-sdk/svelte/button'
   import Selection from './Selection.svelte'
+  import { restoreSelection, selectionHash, launchCommand, type Prepared } from './lib/selection'
   import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/svelte/segmented-control'
   import {
     GitFork,
@@ -43,6 +44,7 @@
   type Pages = Record<number, Reply<Taxon[]>>
   type BranchView = { requested: string; root: Taxon; lineage: Taxon[] }
   let pages = $state.raw<Pages>({})
+  let deferred = $state(false)
   let retry = $state<() => void>(() => {})
   const visible = (id: number) =>
     Object.values(pages)
@@ -53,10 +55,20 @@
     const offsets = Object.fromEntries(
       Object.entries(pages).map(([id, result]) => [id, result.page!.offset]),
     )
-    history.replaceState({ offsets, selection: selection.taxid }, '')
+    const url = new URL(location.href)
+    url.hash = view === 'Selection' ? selectionHash(entries, simple) : ''
+    history.replaceState(
+      deferred ? history.state : { offsets, selection: selection.taxid },
+      '',
+      url,
+    )
   })
   function changeView(next: string | null) {
-    if (!branch || !selection || next !== 'Living tree' || selection === branch.root) return
+    if (!branch || !selection || next !== 'Living tree') return
+    if (selection === branch.root) {
+      if (deferred) load(branch.requested, false)
+      return
+    }
     const row = visible(selection.taxid)
     if (row) selection = row
     else focus(String(selection.taxid))
@@ -72,6 +84,13 @@
   let entries = $state.raw<Entry[]>([])
   let simple = $state(true)
   let feedback = $state('')
+  let prepared = $state.raw<Prepared>()
+  function apply(result: Prepared) {
+    prepared = result
+    entries = result.entries
+    simple = result.simple
+    feedback = result.duplicates ? 'Duplicate inputs skipped: ' + result.duplicates : ''
+  }
   function remove(id: number) {
     entries = entries.filter((n) => n.taxid !== id)
     feedback = ''
@@ -102,22 +121,25 @@
   function focus(id: string, push = true) {
     return load(id, push)
   }
-  async function load(id: string, push: boolean) {
+  async function load(id: string, push: boolean, hash = '') {
     controller?.abort()
     const request = (controller = new AbortController())
-    retry = () => load(id, push)
+    retry = () => load(id, push, hash)
     busy = true
     error = ''
     try {
       const signal = request.signal
       session ??= (await query<Session>('session', {}, signal)).data
+      const start = await restoreSelection(hash, signal)
+      if (signal.aborted) return
       const requested = id || String(session.taxid)
       const lineage = await chain('lineage', { id: requested }, signal)
       const root = lineage.at(-1)!
       const restored = !push ? history.state : null
       const offsets: Record<string, number> = restored?.offsets ?? { [root.taxid]: 0 }
       const loaded: Pages = {}
-      const queue = [root]
+      // A linked selection needs no descendant pages until Living tree opens.
+      const queue = start ? [] : [root]
       while (queue.length && Object.keys(loaded).length < 20) {
         const parent = queue.shift()!
         if (!parent.child_count || !Object.hasOwn(offsets, parent.taxid)) continue
@@ -134,14 +156,21 @@
         queue.push(...page.data)
       }
       if (signal.aborted) return
+      deferred = !!start
       pages = loaded
       branch = { requested, root, lineage }
       selection = visible(restored?.selection) ?? root
+      if (start) {
+        apply(start)
+        view = 'Selection'
+      }
       full = false
       const url = new URL(location.href)
       url.searchParams.set('taxid', requested)
-      if (push) history.pushState(null, '', url)
-      else history.replaceState(null, '', url)
+      if (push) {
+        url.hash = ''
+        history.pushState(null, '', url)
+      } else history.replaceState(restored, '', url)
       document.title = root.name + ' · TaxoGo'
     } catch (e) {
       if (!request.signal.aborted) error = message(e)
@@ -151,7 +180,9 @@
   }
   function restore() {
     dialog?.close()
-    focus(new URL(location.href).searchParams.get('taxid') ?? '', false)
+    const url = new URL(location.href)
+    if (!url.hash && view === 'Selection') view = 'Living tree'
+    load(url.searchParams.get('taxid') ?? '', false, url.hash)
   }
   onMount(() => {
     restore()
@@ -243,9 +274,11 @@
       {/key}
       {#if view === 'Selection'}
         <Selection
-          bind:entries
+          {entries}
+          {prepared}
+          {apply}
           bind:simple
-          bind:feedback
+          {feedback}
           {add}
           {remove}
           current={chosen}
@@ -323,7 +356,9 @@
       <p>{session.info.source} · Imported {session.info.imported_at}</p>
       <p>TaxoGo {session.version} · Index {session.info.index_format} · Schema 1</p>
       <Command
-        text={'taxogo serve ' + (branch?.requested ?? session.taxid) + ' --snapshot ' + snapshot}
+        text={view === 'Selection' && entries.length
+          ? launchCommand(entries, simple)
+          : 'taxogo serve ' + (branch?.requested ?? session.taxid) + ' --snapshot ' + snapshot}
         label="Copy launch command"
       />
       <p><a href="/assets/licenses.txt" target="_blank" rel="noreferrer">Interface licenses</a></p>
