@@ -23,13 +23,16 @@ On first use, `init` downloads the [NCBI taxdump](https://ftp.ncbi.nlm.nih.gov/p
 ```sh
 ./taxogo serve
 ./taxogo serve 207598
+./taxogo serve 9606 9598 10090 7955 7227
 ```
 
-Run either command and open the printed URL on this computer. The first starts at the NCBI root. The second opens Homininae in the reference snapshot. Keep the process running while exploring and stop it with Ctrl+C. The single binary includes the interface, fonts and icons. No Node installation or internet connection is needed after import.
+Run one command and open the printed URL on this computer. The first starts at the NCBI root. The second opens Homininae in the reference snapshot. The third opens **Selection** with five species connected at Bilateria. Keep the process running while exploring and stop it with Ctrl+C. The single binary includes the interface, fonts and icons. No Node installation or internet connection is needed after import.
 
 In **Living tree**, click a name to inspect it, use + to fetch its children, or choose Focus to move into that branch. Zoom in for ranks and TaxIDs. **Radial atlas** gives a bounded overview of the same classification. **Compare** traces a path from the selected taxon to a second search result. Click the snapshot in the footer for provenance and a pinned launch command.
 
-Open **Selection** and choose **Paste IDs**. Try `9606 9598 10090 7955 7227` on the reference snapshot to connect five species at Bilateria. Switch between the compact view and all 86 nodes, reveal hidden ancestors, copy a pinned query or export a ZIP. You can also build a selection as you browse the tree and atlas.
+In **Selection**, use **Paste IDs** or **Edit IDs** to change the set. For the five-species example, switch between the compact view and all 86 nodes, reveal hidden ancestors, copy a pinned query or export a ZIP. You can also build a selection as you browse the tree and atlas.
+
+**Copy link** reopens the current selection on the running server. **Copy launch** gives you a command pinned to the same snapshot for use after shutdown. Agents can pass `--json` to read a [readiness response](docs/cli.md#local-explorer) with the URL, requested IDs and common ancestor.
 
 See the [explorer guide](docs/explorer.md) for paging, cutoffs, exports and automation.
 

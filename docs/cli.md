@@ -35,7 +35,7 @@ The top-level snapshot ID hashes the original compressed bytes. The index checks
 | `db use SNAPSHOT` | Snapshot info | Check and activate a previously installed snapshot. |
 | `db verify` | Verification result | Check the selected index offline. |
 | `db info` | Snapshot info | Report snapshot, source, import time in UTC, index format and counts of current, merged and deleted IDs. |
-| `serve [TAXID]` | Readiness URL | Browse one immutable snapshot locally until interrupted. |
+| `serve [TAXID...]` | Readiness URL | Open a branch or multi-taxon selection on a pinned loopback server. |
 | `version` | Version info | Report binary and contract versions. |
 | `commands` | Command descriptors | List implemented command paths, short descriptions and supported formats in path order. |
 | `schema <command path>` | Descriptor | Describe one command, including nested paths such as `schema db info`. |
@@ -277,8 +277,24 @@ Binary, wire contract, snapshot and index format versions evolve independently. 
 
 ## Local explorer
 
-`taxogo serve [TAXID] [--db DIR] [--snapshot ID] [--port N] [--json]` opens one read-only index. The starting ID defaults to 1. Its identity is validated before binding. Only IPv4 loopback (127.0.0.1) is supported. Port 0, the default, selects an available port. An explicit port must be in 1–65535. Bind failures return `IO_ERROR`.
+Run `taxogo serve [TAXID...] [--selection] [--full] [--stdin] [--db DIR] [--snapshot ID] [--port N] [--json]` against one read-only index. Only IPv4 loopback (127.0.0.1) is supported. Port 0, the default, selects an available port. An explicit port must be in 1–65535. Bind failures return `IO_ERROR`.
 
-Text mode prints the local URL and a newline. JSON mode emits a single readiness envelope with the full snapshot, optional redirect and a data object containing `url`, `taxid` (requested) and `root` (canonical). Read the first line while the process runs. Waiting for EOF blocks until shutdown. The process opens no browser and has no stdin, JSONL or TSV mode. SIGINT cancels requests and exits with status 130.
+| Invocation | Starting view |
+| --- | --- |
+| `taxogo serve` | Living tree at root 1 |
+| `taxogo serve 9606` | Living tree at the requested taxon |
+| `taxogo serve --selection 9606` | Selection with one input |
+| `taxogo serve 9606 9598` | Compact selection at the lowest common ancestor |
+| `taxogo serve 9606 9598 --full` | Selection with every intermediate node |
+| `taxogo serve --stdin --json < ids.txt` | One selection from the entire file |
 
-The URL points to a running instance. Save the pinned launch command for replay after shutdown. The browser's HTTP requests are private to the bundled interface. Use the CLI for programmatic queries.
+`--selection` and `--full` each require at least one ID and imply Selection. `--stdin` takes no positional arguments. Use the same one-ID-per-line rules as [subtree](#minimal-connecting-trees) and close stdin to finish the selection. All selection launches accept 1–1,000 inputs. Before binding, TaxoGo validates the complete connecting tree against the 1,000-node limit even in Compact mode. A failed launch emits no readiness line. Invalid IDs and failed lookups identify the one-based input position. `TREE_LIMIT` and `INPUT_TOO_LONG` exit 2.
+
+### Readiness and replay
+
+Text mode prints the local URL and a newline. JSON mode emits a single readiness envelope with the full snapshot. Read one line while the process runs. Waiting for EOF blocks until shutdown. The process opens no browser and has no JSONL or TSV mode. SIGINT cancels requests and exits with status 130.
+
+- For a branch, `data.url`, `data.taxid` (requested) and `data.root` (canonical) retain their original meaning. A merged ID adds a top-level `redirect`.
+- For a selection, `data.view` is `selection`. Both `data.taxid` and `data.root` are the canonical lowest common ancestor. `data.inputs` preserves every operand in order. `data.selected` lists distinct canonical IDs in first-occurrence order. Optional top-level `redirects` record each merged operand by position. `data.simplified` is true in Compact mode.
+
+Pass the entire `data.url`, including its fragment, to the browser on the same machine. The URL works only while that server runs. To replay a selection launch, run `taxogo serve --selection` with the ordered `data.inputs`, the returned `--snapshot` digest and `--full` when `data.simplified` is false. Use the same database or supply `--db` explicitly. The browser's HTTP requests are private to the bundled interface. Use the CLI for programmatic queries.

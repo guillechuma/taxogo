@@ -29,6 +29,14 @@ Select a record, switch to Compare and use the search box for the second taxon. 
 
 ## Selection
 
+To open a prepared selection directly, run one of these commands and follow the printed link. Add `--snapshot` with the full digest to pin a specific installed archive.
+
+```sh
+taxogo serve 9606 9598 10090 7955 7227
+taxogo serve 9606 9598 --full
+taxogo serve --stdin < taxids.txt
+```
+
 Use **Select** in Living tree or Radial atlas to keep a taxon while exploring other branches. In Compare, **Add pair to selection** keeps both endpoints. Open **Selection** to see how they connect. Search by name or TaxID here to add a taxon without changing the branch you were browsing.
 
 **Paste IDs** accepts spaces, commas and new lines. **Edit IDs** opens the current list for replacement. The list is checked against the pinned snapshot before replacing the previous selection. A failed lookup identifies the input position, starting at one. Merged IDs show the requested ID and its replacement. The first occurrence of each current TaxID wins. To preserve duplicate operands and every redirect position, use [subtree --stdin](cli.md#minimal-connecting-trees) directly.
@@ -39,7 +47,11 @@ Try `9606 9598 10090 7955 7227` with the reference snapshot. The lowest common a
 - **Full** displays all 86 nodes. Click a name to trace its path to the root. Select a connector to keep it visible in Compact. Click a list entry to locate it on the canvas. Drag the background, zoom, or use the fit control to return to an overview. **Focus** opens a taxon in Living tree.
 - **Copy query** reproduces the visible topology with `taxogo subtree`, the retained input order, the snapshot digest and the current simplification setting. **Export ZIP** downloads the [four-file bundle](cli.md#tree-exports) for the selection. The full connection must fit within 1,000 nodes, even in Compact. If it exceeds that limit, remove taxa or edit the list.
 
-Selections live in the current page and survive changes of view and branch. Reloading or opening a copied focus URL starts a fresh selection. Save the command or bundle before closing the page.
+### Reopen a selection
+
+While Selection is open, the URL fragment tracks the retained IDs and Compact or Full mode. Reload to restore them. **Copy link** gives a local URL rooted at their common ancestor. The link includes the IDs in plain text and works on this computer while the server is running. **Copy launch** copies a `taxogo serve` command pinned to the current snapshot. Use it after shutdown with the same database. Both preserve the first requested ID per current taxon. Keep the original CLI readiness line if you need every duplicate input.
+
+Switching views keeps the list in memory. A branch URL without a selection fragment starts with an empty list when loaded in a fresh page. Camera position and the highlighted path are temporary. No selection is written to the index.
 
 ## Export and reproduce
 

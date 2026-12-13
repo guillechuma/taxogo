@@ -50,7 +50,15 @@ taxogo tree 9605 --depth 2 --limit 50 --fields taxid,parent,name,omitted_childre
 ## Local visual handoff
 
 For an interactive view requested by the user, discover `schema serve --json`.
-Launch `taxogo serve TAXID --snapshot "$snapshot" --json` as a long-running process.
-Read one readiness line and provide its `data.url` to the user on the same machine.
-Keep the process alive while they explore. Record the pinned launch command
-for replay. Continue to use the CLI directly for machine queries.
+For one branch, launch `taxogo serve TAXID --snapshot "$snapshot" --json`.
+For a selection, launch `taxogo serve --selection 9606 9598 --snapshot "$snapshot" --json`
+with the user's IDs. Add `--full` for every intermediate ancestor. For a list,
+use `--stdin` in place of operands and close stdin after the last ID.
+
+Read one readiness line without waiting for process exit. Check the snapshot
+and, for Selection, `data.selected`, `data.root`, `data.simplified` and any
+`redirects`. Provide the complete `data.url` including its fragment to the user
+on the same machine. Keep the process alive while they explore. Save the
+ordered `data.inputs`, mode and pinned launch command for replay. Use the
+original database directory when relaunching. Continue to use the CLI directly
+for machine queries.
