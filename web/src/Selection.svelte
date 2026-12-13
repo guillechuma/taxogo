@@ -19,6 +19,7 @@
   let {
     entries,
     prepared,
+    validated,
     apply,
     simple = $bindable(),
     feedback,
@@ -31,6 +32,7 @@
   }: {
     entries: Entry[]
     prepared?: Prepared
+    validated: (hash: string) => void
     apply: (result: Prepared) => void
     simple: boolean
     feedback: string
@@ -67,13 +69,18 @@
     downloadError = ''
     data = undefined
     if (!args.ids) return
+    const hash = selectionHash(entries, simple)
     if (prepared?.entries === entries && prepared.simple === simple) {
       data = prepared.tree
+      validated(hash)
       return () => request.abort()
     }
     query<Connection>('subtree', args, request.signal)
       .then((result) => {
-        if (!request.signal.aborted) data = result.data
+        if (!request.signal.aborted) {
+          data = result.data
+          validated(hash)
+        }
       })
       .catch((e) => {
         if (!request.signal.aborted) failure = message(e)

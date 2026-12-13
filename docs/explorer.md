@@ -37,7 +37,7 @@ taxogo serve 9606 9598 --full
 taxogo serve --stdin < taxids.txt
 ```
 
-Use **Select** in Living tree or Radial atlas to keep a taxon while exploring other branches. In Compare, **Add pair to selection** keeps both endpoints. Open **Selection** to see how they connect. Search by name or TaxID here to add a taxon without changing the branch you were browsing.
+Use **Select** in Living tree or Radial atlas to keep a taxon while exploring other branches. In Compare, **Add pair to selection** keeps both endpoints. If the distinct new endpoints would exceed 1,000 selected taxa, the list stays unchanged. Open **Selection** to see how they connect. Search by name or TaxID here to add a taxon without changing the branch you were browsing.
 
 **Paste IDs** accepts spaces, commas and new lines. **Edit IDs** opens the current list for replacement. The list is checked against the pinned snapshot before replacing the previous selection. A failed lookup identifies the input position, starting at one. Merged IDs show the requested ID and its replacement. The first occurrence of each current TaxID wins. To preserve duplicate operands and every redirect position, use [subtree --stdin](cli.md#minimal-connecting-trees) directly.
 
@@ -49,7 +49,7 @@ Try `9606 9598 10090 7955 7227` with the reference snapshot. The lowest common a
 
 ### Reopen a selection
 
-While Selection is open, the URL fragment tracks the retained IDs and Compact or Full mode. Reload to restore them. **Copy link** gives a local URL rooted at their common ancestor. The link includes the IDs in plain text and works on this computer while the server is running. **Copy launch** copies a `taxogo serve` command pinned to the current snapshot. Use it after shutdown with the same database. Both preserve the first requested ID per current taxon. Keep the original CLI readiness line if you need every duplicate input.
+While Selection is open, the URL fragment tracks the last successfully loaded IDs and Compact or Full mode. If an edit exceeds the tree budget, reload to restore the previous valid view. For an older link that already exceeds the budget, choose **Edit IDs** in the error message to shorten the list. **Copy link** gives a local URL rooted at their common ancestor. The link includes the IDs in plain text and works on this computer while the server is running. **Copy launch** copies a `taxogo serve` command pinned to the current snapshot. Use it after shutdown with the same database. Both preserve the first requested ID per current taxon. Keep the original CLI readiness line if you need every duplicate input.
 
 Switching views keeps the list in memory. A branch URL without a selection fragment starts with an empty list when loaded in a fresh page. Camera position and the highlighted path are temporary. No selection is written to the index.
 

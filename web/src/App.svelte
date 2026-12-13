@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { Button } from '@ui-sdk/svelte/button'
   import Selection from './Selection.svelte'
+  import TaxonList from './TaxonList.svelte'
   import { restoreSelection, selectionHash, launchCommand, type Prepared } from './lib/selection'
   import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/svelte/segmented-control'
   import {
@@ -56,7 +57,7 @@
       Object.entries(pages).map(([id, result]) => [id, result.page!.offset]),
     )
     const url = new URL(location.href)
-    url.hash = view === 'Selection' ? selectionHash(entries, simple) : ''
+    url.hash = view === 'Selection' && entries.length ? validatedHash : ''
     history.replaceState(
       deferred ? history.state : { offsets, selection: selection.taxid },
       '',
@@ -84,8 +85,12 @@
   let entries = $state.raw<Entry[]>([])
   let simple = $state(true)
   let feedback = $state('')
+  // The input count can fit while the full connection exceeds the node budget.
+  let validatedHash = $state('')
+  let repair = $state<{ ids: string[]; simple: boolean }>()
   let prepared = $state.raw<Prepared>()
   function apply(result: Prepared) {
+    validatedHash = selectionHash(result.entries, result.simple)
     prepared = result
     entries = result.entries
     simple = result.simple
@@ -93,18 +98,35 @@
   }
   function remove(id: number) {
     entries = entries.filter((n) => n.taxid !== id)
+    if (!entries.length) validatedHash = ''
     feedback = ''
   }
   function add(n: Identity, requested = String(n.taxid)) {
-    if (entries.some((item) => item.taxid === n.taxid)) {
-      feedback = n.name + ' is already selected.'
+    appendTaxa([{ ...n, requested }])
+  }
+  function appendTaxa(candidates: Entry[]) {
+    const seen = new Set(entries.map((n) => n.taxid))
+    const additions: Entry[] = []
+    for (const n of candidates) {
+      if (seen.has(n.taxid)) continue
+      seen.add(n.taxid)
+      additions.push(n)
+    }
+    if (!additions.length) {
+      feedback =
+        candidates.length === 1
+          ? candidates[0]!.name + ' is already selected.'
+          : 'Both taxa are already selected.'
       return
     }
-    if (entries.length >= 1000) {
-      feedback = 'Selection full. Remove a taxon first.'
+    if (seen.size > 1000) {
+      feedback =
+        candidates.length === 1
+          ? 'Selection full. Remove a taxon first.'
+          : 'Pair not added. The selection can hold up to 1,000 taxa.'
       return
     }
-    entries = [...entries, { taxid: n.taxid, name: n.name, rank: n.rank, requested }]
+    entries = [...entries, ...additions]
     feedback = ''
   }
   let second = $state('')
@@ -121,16 +143,17 @@
   function focus(id: string, push = true) {
     return load(id, push)
   }
-  async function load(id: string, push: boolean, hash = '') {
+  async function load(id: string, push: boolean, hash = '', repaired?: Prepared) {
     controller?.abort()
     const request = (controller = new AbortController())
-    retry = () => load(id, push, hash)
+    retry = () => load(id, push, hash, repaired)
+    repair = undefined
     busy = true
     error = ''
     try {
       const signal = request.signal
       session ??= (await query<Session>('session', {}, signal)).data
-      const start = await restoreSelection(hash, signal)
+      const start = repaired ?? (await restoreSelection(hash, signal))
       if (signal.aborted) return
       const requested = id || String(session.taxid)
       const lineage = await chain('lineage', { id: requested }, signal)
@@ -173,7 +196,14 @@
       } else history.replaceState(restored, '', url)
       document.title = root.name + ' · TaxoGo'
     } catch (e) {
-      if (!request.signal.aborted) error = message(e)
+      if (!request.signal.aborted) {
+        error = message(e)
+        if (hash) {
+          const params = new URLSearchParams(hash.slice(1))
+          const ids = params.get('selection')
+          if (ids) repair = { ids: ids.split(','), simple: !params.has('full') }
+        }
+      }
     } finally {
       if (!request.signal.aborted) busy = false
     }
@@ -239,6 +269,13 @@
     {#if busy}<div class="notice panel" aria-live="polite">Loading snapshot…</div>{/if}
     {#if error}<div class="notice panel" role="alert">
         {error}<button onclick={retry}>Retry</button>
+        {#if repair}
+          <TaxonList
+            ids={repair.ids}
+            simple={repair.simple}
+            apply={(result) => load(String(result.tree.root), false, '', result)}
+          />
+        {/if}
       </div>{/if}
     {#if branch && selection}
       {@const current = branch}
@@ -276,6 +313,7 @@
         <Selection
           {entries}
           {prepared}
+          validated={(hash) => (validatedHash = hash)}
           {apply}
           bind:simple
           {feedback}
@@ -285,6 +323,7 @@
           requested={operand ?? String(chosen.taxid)}
           clear={() => {
             entries = []
+            validatedHash = ''
             feedback = ''
           }}
           focus={(id) => {
@@ -295,8 +334,12 @@
       {:else if view === 'Compare'}
         <Compare
           connect={(first, last) => {
-            add(first, first.taxid === chosen.taxid ? operand : second)
-            add(last, last.taxid === chosen.taxid ? operand : second)
+            appendTaxa(
+              [first, last].map((n) => ({
+                ...n,
+                requested: n.taxid === chosen.taxid ? (operand ?? String(n.taxid)) : second,
+              })),
+            )
             view = 'Selection'
           }}
           a={chosen}

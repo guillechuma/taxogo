@@ -352,3 +352,73 @@ test('agent readiness launches the pinned selection and browser edits replay', a
     }
   }
 })
+
+function selectionAtLimit() {
+  const rows = JSON.parse(
+    execFileSync(
+      bin,
+      ['descendants', '1', '--db', db, '--limit', '999', '--fields', 'taxid', '--json'],
+      { encoding: 'utf8' },
+    ),
+  ).data
+  const ids = rows.map((n: { taxid: number }) => n.taxid).join(',')
+  return { ids, rows }
+}
+
+test('over-budget edits preserve the last valid link and older invalid links can be repaired', async ({
+  page,
+}) => {
+  test.skip(!full, 'Requires the benchmark snapshot')
+  const { ids } = selectionAtLimit()
+  await page.goto(url + '#selection=' + ids)
+  await expect(page.getByText('Export ZIP')).toBeVisible()
+  const valid = page.url()
+  const input = page.getByLabel('Add a taxon')
+  await input.click()
+  await page.getByText('TaxID', { exact: true }).click()
+  await input.fill('9606')
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('TREE_LIMIT')
+  expect(page.url()).toBe(valid)
+  await page.reload()
+  await expect(page.getByText('Export ZIP')).toBeVisible()
+  await expect(page.locator('.item')).toHaveCount(999)
+  await page.goto(valid + ',9606')
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('TREE_LIMIT')
+  await page.getByText('Edit IDs').click()
+  await expect(page.getByLabel('Selection TaxIDs')).toHaveValue(
+    ids.replaceAll(',', '\n') + '\n9606',
+  )
+  await page.getByLabel('Selection TaxIDs').fill('9606 9598')
+  await page.getByText('Apply selection').click()
+  await expect(page.locator('.vertex.marked')).toHaveCount(2)
+  await expect(page).toHaveURL(/#selection=9606,9598$/)
+})
+
+test('Compare adds both new endpoints or neither at the selection limit', async ({ page }) => {
+  test.skip(!full, 'Requires the benchmark snapshot')
+  const { ids, rows } = selectionAtLimit()
+  await page.goto(url + '#selection=' + ids)
+  await expect(page.getByText('Export ZIP')).toBeVisible()
+  await page.getByText('Compare', { exact: true }).click()
+  const input = page.getByLabel('Find second taxon')
+  await input.click()
+  await page.getByText('TaxID', { exact: true }).click()
+  await input.fill('9606')
+  await input.press('Enter')
+  await page.getByText('Add pair to selection').click()
+  await expect(page.getByText(/Pair not added/)).toBeVisible()
+  await expect(page.locator('.item')).toHaveCount(999)
+  expect(new URL(page.url()).hash).toBe('#selection=' + ids)
+  await page.getByText('Compare', { exact: true }).click()
+  await input.click()
+  await page.getByText('TaxID', { exact: true }).click()
+  await input.fill(String(rows[0].taxid))
+  await input.press('Enter')
+  await expect(page.getByText('1 down')).toBeVisible()
+  await page.getByText('Add pair to selection').click()
+  await expect(page.locator('.item')).toHaveCount(1000)
+  await expect(page.getByText('Export ZIP')).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('#selection=' + ids + ',1')
+})
