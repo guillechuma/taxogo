@@ -121,7 +121,15 @@ Homininae [207598, subfamily]
 printf '9606\n9598\n10090\n' | ./taxogo subtree --stdin --newick > selection.nwk
 ```
 
-Every intermediate taxon stays in the [connecting tree](docs/cli.md#minimal-connecting-trees). The command accepts up to 1,000 inputs and fails if the result exceeds 1,000 nodes. To browse descendants from a single root, use `tree`.
+By default, every intermediate taxon stays in the [connecting tree](docs/cli.md#minimal-connecting-trees). The command accepts up to 1,000 inputs and fails if the result exceeds 1,000 nodes. To browse descendants from a single root, use `tree`.
+
+For a compact view, keep the selected taxa and the points where their paths meet. On the tested snapshot, this reduces 86 nodes to nine.
+
+```sh
+./taxogo subtree 9606 9598 10090 7955 7227 --simplify
+```
+
+Each `… (N hidden)` counts intermediate ancestors on that branch. Add `--json` to recover their TaxIDs in order. The [simplification rules](docs/cli.md#simplifying-a-connection) preserve selected ancestors and apply the node limit to the full connection.
 
 ## Show a tree or export Newick
 

@@ -41,6 +41,7 @@ taxogo tree 9605 --depth 2 --limit 50 --fields taxid,parent,name,omitted_childre
 - Inspect `validate`'s `data.status` even on success. Preserve merged IDs alongside their replacements. Deleted and unknown IDs have no current mapping.
 - Lineage includes the input. Children are direct. Descendants exclude the input. Distance counts classification edges. A false `contains` result is a successful query.
 - Use `subtree` to connect a selection. Check `selected` even on internal nodes. Preserve `data.inputs` and `redirects`. A `TREE_LIMIT` failure yields no partial tree.
+- Add `--simplify` to `subtree` for a compact view. Keep `taxid,parent,collapsed_taxids` to recover every edge. The displayed parent can span several classification steps. The node limit still applies to the full connection.
 - Use `tree` to browse descendants. Check `data.truncated` and each node’s `omitted_children` before inferring leaves. Re-root at a cutoff to explore it. For Newick export use `--newick` alone with the pin and bounds.
 - Keep pages small. Follow `page.next_offset` with `--offset` until null, preserving the pin and filters. Use `--count` alone with filters for totals.
 - For batches, use `get` or `resolve` with `--stdin --jsonl` and the pin. Send one plain operand per line. Match responses by 1-based `line`. Exit 6 means some items failed. Retain successes and report individual errors.

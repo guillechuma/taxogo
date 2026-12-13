@@ -88,6 +88,12 @@ Compute depths and direct child counts during import. Leave descendant and rank 
 
 Keep immediate edges and selection flags, compute levels relative to the result root and sort siblings by numeric TaxID. Input order and duplicates affect provenance only. The node budget applies to the union of paths. Exceeding it fails the whole request because truncation could drop a selection.
 
+### Deterministic simplification
+
+After building the complete connection, `Tree.Simplify` copies visible nodes in their existing branch order and collects unselected single-child runs on the incoming edge of the next retained node. The root, selected ancestors and splits remain visible. Repeating the operation leaves the view unchanged. Work and memory are linear in the bounded connection size, with no additional database reads.
+
+Keep the original taxon parent and absolute depth intact. Use `ViewParent` and relative level for the displayed topology. Inserting the stored path before each visible node in preorder recovers the full traversal, including every immediate classification edge.
+
 ### Bounded trees
 
 The domain builder reads indexed direct children breadth first and caps each request at the remaining node budget. The storage adapter reuses the direct-child page query with one lookahead row. No SQL recursion or full sibling scan is needed. The builder checks parent IDs, depth, sibling order, duplicate IDs and requested row counts. It retains at most 1,000 nodes, with at most 64 edges on a path. Stored child counts distinguish a genuine leaf from a cutoff without another query. Terminal and Newick renderers use the same child lists as the preorder iterator for machine output.

@@ -176,6 +176,16 @@ JSON and JSONL include `data.root`, `data.inputs` (original IDs in order, includ
 
 Text marks selections with `*`. Newick uses the label rules above and marks selections with `[selected=true]`, folding the marker into the snapshot comment for a selected root. The root reports `truncated=false` for the complete connection. Keep the JSON alongside Newick to preserve input order and redirects.
 
+### Simplifying a connection
+
+`subtree --simplify` keeps the root, selected taxa (including internal nodes) and every split. It hides unselected taxa with exactly one child in the connection, regardless of rank or how many other children exist in the snapshot. The full tree determines the node budget and branch order. Visible sibling IDs can therefore appear out of numeric order. Omit the flag for the original tree.
+
+With simplification, `parent` points to the nearest visible ancestor and `level` counts visible edges. The default fields add `collapsed_taxids` in JSON, JSONL and TSV. This array lists the hidden ancestors on the incoming edge in order from parent toward child, excluding both endpoints. It is empty for the root and direct edges. TSV encodes it as compact JSON. Explicit `--fields` replaces the defaults. Include `taxid,parent,collapsed_taxids` to reconstruct all original edges. JSON and JSONL also set `data.simplified` to true.
+
+For example, if the visible parent is 207598, the node is 9606 and the array is `[9605]`, the original path is 207598 → 9605 → 9606. Each non-root edge spans one more classification step than the length of its array. These counts carry no evolutionary distance information.
+
+Text marks each collapsed edge with `… (N hidden)`. Newick includes `simplified=true` on the root and `collapsed_taxids` on each collapsed edge's child, with multiple IDs separated by `|`. Retain JSON if your Newick reader drops comments.
+
 ## Wire formats
 
 **JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects, except that a root parent lookup returns `data: null`. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
