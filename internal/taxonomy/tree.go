@@ -28,16 +28,18 @@ type ChildReader interface {
 type TreeNode struct {
 	Selected bool
 	Taxon
-	Level    int
-	Children []*TreeNode
+	Level     int
+	Children  []*TreeNode
+	Collapsed []Taxon // hidden ancestors on the incoming edge, parent to child
 }
 
 func (n *TreeNode) Omitted() int { return n.ChildCount - len(n.Children) }
 
 type Tree struct {
-	Root      *TreeNode
-	Size      int
-	Truncated bool
+	Root       *TreeNode
+	Size       int
+	Truncated  bool
+	Simplified bool
 }
 
 // Preorder visits parents before their children and keeps each branch contiguous.

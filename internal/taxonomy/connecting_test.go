@@ -104,6 +104,7 @@ func TestConnectingTreeMatchesLineages(t *testing.T) {
 			}
 			delete(want, n.ID)
 		}
+		checkSimplification(t, got)
 		if len(want) != 0 {
 			t.Fatal(ids, want)
 		}
@@ -138,5 +139,51 @@ func TestConnectingTreeFailures(t *testing.T) {
 	disconnected, _ := Select(ctx, r, []ID{1, 9})
 	if _, err := disconnected.ConnectingTree(ctx, r, 8); !errors.Is(err, ErrHierarchy) {
 		t.Fatal(err)
+	}
+}
+
+func checkSimplification(t *testing.T, full Tree) {
+	t.Helper()
+	view := full.Simplify()
+	if !view.Simplified || view.Truncated || !reflect.DeepEqual(view.Simplify(), view) {
+		t.Fatal("invalid or unstable simplified view")
+	}
+	var expanded, original []Taxon
+	visible := 0
+	for n := range view.Preorder() {
+		visible++
+		expanded = append(expanded, n.Collapsed...)
+		expanded = append(expanded, n.Taxon)
+		if n == view.Root {
+			if n.ID != full.Root.ID || n.Level != 0 || n.ViewParent() != nil || len(n.Collapsed) != 0 {
+				t.Fatal("root changed", n)
+			}
+		} else if !n.Selected && len(n.Children) == 1 {
+			t.Fatal("retained unary connector", n)
+		}
+		for _, c := range n.Children {
+			if *c.ViewParent() != n.ID || c.Level != n.Level+1 || c.Depth-n.Depth != len(c.Collapsed)+1 {
+				t.Fatal("bad edge", n, c)
+			}
+		}
+	}
+	var want, got, selected, marked []ID
+	for n := range full.Preorder() {
+		original = append(original, n.Taxon)
+		if n.Selected {
+			selected = append(selected, n.ID)
+		}
+		if n.Selected || n == full.Root || len(n.Children) != 1 {
+			want = append(want, n.ID)
+		}
+	}
+	for n := range view.Preorder() {
+		got = append(got, n.ID)
+		if n.Selected {
+			marked = append(marked, n.ID)
+		}
+	}
+	if !slices.Equal(selected, marked) || !slices.Equal(want, got) || !reflect.DeepEqual(original, expanded) || visible != view.Size || len(original) != full.Size {
+		t.Fatal("lost taxa or changed branch order", want, got, original, expanded)
 	}
 }

@@ -97,3 +97,43 @@ func (s Selection) ConnectingTree(ctx context.Context, r Reader, limit int) (Tre
 	}
 	return Tree{Root: root, Size: len(nodes)}, nil
 }
+
+// Simplify returns a compact view of a connecting tree. Preserve the actual
+// Taxon.Parent and Depth, even when the displayed edge spans several ranks.
+func (t Tree) Simplify() Tree {
+	if t.Root == nil || t.Truncated || t.Simplified {
+		return t
+	}
+	out := Tree{Simplified: true}
+	var retain func(*TreeNode, int) *TreeNode
+	retain = func(n *TreeNode, level int) *TreeNode {
+		out.Size++
+		kept := &TreeNode{Taxon: n.Taxon, Selected: n.Selected, Level: level}
+		// Keep the full tree's branch order even if endpoints have different IDs.
+		for _, child := range n.Children {
+			var path []Taxon
+			for !child.Selected && len(child.Children) == 1 {
+				path = append(path, child.Taxon)
+				child = child.Children[0]
+			}
+			next := retain(child, level+1)
+			next.Collapsed = path
+			kept.Children = append(kept.Children, next)
+		}
+		return kept
+	}
+	out.Root = retain(t.Root, 0)
+	return out
+}
+
+// ViewParent returns the parent in this tree, which can differ from the
+// immediate classification parent for a root or a collapsed path.
+func (n *TreeNode) ViewParent() *ID {
+	if n.Level == 0 {
+		return nil
+	}
+	if len(n.Collapsed) > 0 {
+		return n.Collapsed[0].Parent
+	}
+	return n.Parent
+}
