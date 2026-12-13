@@ -1,9 +1,19 @@
 <script lang="ts">
   import { Search, X } from '@lucide/svelte'
-  import { command, query, message, type Match, type Reply, type Taxon } from './lib/taxa'
+  import {
+    command,
+    query,
+    message,
+    type Identity,
+    type Match,
+    type Reply,
+    type Taxon,
+  } from './lib/taxa'
   import Command from './Command.svelte'
-  let { choose, label = 'Find a taxon' }: { choose: (id: string) => void; label?: string } =
-    $props()
+  let {
+    choose,
+    label = 'Find a taxon',
+  }: { choose: (id: string, record: Identity) => void; label?: string } = $props()
   let input: HTMLInputElement
   let term = $state(''),
     idMode = $state(false),
@@ -27,9 +37,9 @@
     opened = false
     term = ''
   }
-  function pick(id: string) {
+  function pick(id: string, record: Identity) {
     close()
-    choose(id)
+    choose(id, record)
   }
   async function find(offset = 0) {
     clear()
@@ -38,8 +48,8 @@
     try {
       if (idMode) {
         const value = term
-        await query<Taxon>('get', { id: value }, controller.signal)
-        if (!controller.signal.aborted) pick(value)
+        const record = await query<Taxon>('get', { id: value }, controller.signal)
+        if (!controller.signal.aborted) pick(value, record.data)
         return
       }
       applied = {
@@ -60,7 +70,11 @@
   $effect(() => () => request?.abort())
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') close()
-    if (e.key === '/' && !(e.target instanceof HTMLInputElement)) {
+    if (
+      e.key === '/' &&
+      !(e.target instanceof HTMLInputElement) &&
+      !document.querySelector('dialog[open]')
+    ) {
       e.preventDefault()
       input.focus()
     }
@@ -145,7 +159,7 @@
       <small>{data.data.length} matches on page</small><Command text={command('search', applied)} />
     </div>
     {#each data.data as n (n.taxid)}
-      <button class="match" onclick={() => pick(String(n.taxid))}>
+      <button class="match" onclick={() => pick(String(n.taxid), n)}>
         <strong>{n.name}</strong>
         <small>{n.rank} · {n.taxid}</small><small>
           {n.matched_name} · {n.name_class} · {n.match_type}

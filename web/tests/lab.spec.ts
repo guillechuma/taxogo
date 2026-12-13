@@ -136,6 +136,12 @@ test('comparison follows selected IDs and swaps direction', async ({ page }) => 
   await expect(page.getByText('1 down')).toBeVisible()
   await page.getByLabel('Swap taxa').click()
   await expect(page.getByText('1 up')).toBeVisible()
+  await page.getByText('Add pair to selection').click()
+  await expect(page.locator('.vertex.marked')).toHaveCount(2)
+  await page.getByText('Focus', { exact: true }).click()
+  await expect(page.locator('.dock')).toBeVisible()
+  await page.getByRole('radio', { name: /Selection/ }).click()
+  await expect(page.locator('.vertex.marked')).toHaveCount(2)
 })
 test('wide branches retain bounded pages', async ({ page }) => {
   test.skip(!full, 'Requires the benchmark snapshot')
@@ -188,4 +194,99 @@ test('late child responses cannot override a newer selection', async ({ page }) 
   release()
   await expect(page.getByLabel('Expand ' + name, { exact: true })).toBeVisible()
   await expect(page.locator('.dock h2')).toHaveText('root')
+})
+
+test('selection connects inputs and exports the pinned CLI bundle', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await open(page, full ? 9606 : 1)
+  await page.getByRole('button', { name: /Add to selection:/ }).press('Space')
+  await page.getByRole('radio', { name: /Selection/ }).click()
+  await expect(page.locator('.vertex')).toHaveCount(1)
+  const input = page.getByLabel('Add a taxon')
+  await input.click()
+  await page.getByText('TaxID', { exact: true }).click()
+  const ids = full ? [9606, 9598, 10090, 7955, 7227] : [1, 101]
+  for (const [i, id] of ids.slice(1).entries()) {
+    await input.fill(String(id))
+    await input.press('Enter')
+    await expect(page.locator('.vertex.marked')).toHaveCount(i + 2)
+  }
+  await expect(page.locator('.vertex')).toHaveCount(full ? 9 : 2)
+  await expect(page.locator('.workspace')).toContainText(full ? '77 hidden' : '1 hidden')
+  await expect(page.locator('.collection').getByText('Copy query')).toHaveAttribute(
+    'title',
+    'taxogo subtree ' +
+      ids.join(' ') +
+      ' --simplify --snapshot ' +
+      new URL(url).searchParams.get('snapshot') +
+      ' --json',
+  )
+  if (process.env.TAXOGO_SCREEN)
+    await page.screenshot({ path: process.env.TAXOGO_SCREEN + '/selection.png' })
+  const pending = page.waitForEvent('download')
+  await page.getByText('Export ZIP').click()
+  const file = await pending
+  expect(readFileSync(await file.path())).toEqual(
+    execFileSync(bin, ['subtree', ...ids.map(String), '--db', db, '--simplify', '--bundle'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  )
+  await page.getByLabel('Locate Homo sapiens').click()
+  await expect(page.locator('.picked.vertex')).toContainText('Homo sapiens')
+  await page
+    .getByRole('button', { name: /Reveal .* hidden ancestors before Homo sapiens/ })
+    .press('Enter')
+  await expect(page.getByRole('radio', { name: 'Full' })).toBeChecked()
+  await expect(page.locator('.picked.vertex')).toContainText('Homo')
+  await expect(page.locator('.vertex')).toHaveCount(full ? 86 : 3)
+  await input.fill('9606')
+  await input.press('Enter')
+  await expect(page.getByRole('status')).toContainText('already selected')
+  await page.getByRole('radio', { name: 'Compact' }).press('Space')
+  await expect(page.locator('.vertex')).toHaveCount(full ? 9 : 2)
+  await page.setViewportSize({ width: 390, height: 844 })
+  if (process.env.TAXOGO_SCREEN)
+    await page.screenshot({ path: process.env.TAXOGO_SCREEN + '/small.png' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('button', { name: 'Remove Homo sapiens' }).click()
+  await expect(page.locator('.vertex.marked')).toHaveCount(ids.length - 1)
+  await page.getByText('Clear', { exact: true }).click()
+  await expect(page.getByText('Trace shared ancestry')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('pasted TaxIDs resolve atomically and atlas additions survive navigation', async ({
+  page,
+}) => {
+  await open(page, 9605)
+  await page.getByText('Radial atlas').click()
+  await page
+    .locator('.atlas')
+    .getByRole('button', { name: 'Add to selection: Homo', exact: true })
+    .click()
+  await page.getByRole('radio', { name: /Selection/ }).click()
+  await page.getByText('Edit IDs').click()
+  const input = page.getByLabel('Selection TaxIDs')
+  await expect(input).toHaveValue('9605')
+  await input.fill('9605, nope')
+  await page.getByText('Apply selection').click()
+  await expect(page.getByRole('alert')).toContainText('input 2')
+  await input.fill('9605, 9007199254740991')
+  await page.getByText('Apply selection').click()
+  await expect(page.getByRole('alert')).toContainText('input 2')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.vertex.marked')).toHaveCount(1)
+  await page.getByText('Edit IDs').click()
+  await input.fill(full ? '9606,9598\n10090 7955 7227,9606' : '1,101\n9606')
+  await page.getByText('Apply selection').click()
+  await expect(page.locator('.vertex.marked')).toHaveCount(full ? 5 : 2)
+  await expect(page.getByRole('status')).toContainText('Duplicate')
+  if (!full) await expect(page.locator('.items')).toContainText('101 → 9606')
+  await page.getByText('Clear', { exact: true }).click()
+  const search = page.getByLabel('Add a taxon')
+  await search.fill('Homo sapiens')
+  await search.press('Enter')
+  await page.locator('.match').filter({ hasText: '9606' }).first().click()
+  await expect(page.locator('.vertex.marked')).toContainText('Homo sapiens')
 })

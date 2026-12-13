@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { Button } from '@ui-sdk/svelte/button'
+  import Selection from './Selection.svelte'
   import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/svelte/segmented-control'
   import {
     GitFork,
@@ -7,6 +9,9 @@
     Database,
     X,
     GitCompare,
+    ListTree,
+    Plus,
+    Check,
     ChevronRight,
     Download,
     BookOpen,
@@ -18,6 +23,8 @@
     message,
     short,
     type Session,
+    type Identity,
+    type Entry,
     type Taxon,
     type Reply,
   } from './lib/taxa'
@@ -31,6 +38,7 @@
     { name: 'Living tree', icon: GitFork },
     { name: 'Radial atlas', icon: Orbit },
     { name: 'Compare', icon: GitCompare },
+    { name: 'Selection', icon: ListTree },
   ]
   type Pages = Record<number, Reply<Taxon[]>>
   type BranchView = { requested: string; root: Taxon; lineage: Taxon[] }
@@ -61,6 +69,25 @@
     error = $state(''),
     busy = $state(false),
     full = $state(false)
+  let entries = $state.raw<Entry[]>([])
+  let simple = $state(true)
+  let feedback = $state('')
+  function remove(id: number) {
+    entries = entries.filter((n) => n.taxid !== id)
+    feedback = ''
+  }
+  function add(n: Identity, requested = String(n.taxid)) {
+    if (entries.some((item) => item.taxid === n.taxid)) {
+      feedback = n.name + ' is already selected.'
+      return
+    }
+    if (entries.length >= 1000) {
+      feedback = 'Selection full. Remove a taxon first.'
+      return
+    }
+    entries = [...entries, { taxid: n.taxid, name: n.name, rank: n.rank, requested }]
+    feedback = ''
+  }
   let second = $state('')
   let controller: AbortController | undefined
   let operand = $derived(selection === branch?.root ? branch?.requested : String(selection?.taxid))
@@ -134,6 +161,21 @@
   let shown = $derived(!full && crumbs.length > 4 ? [crumbs[0]!, ...crumbs.slice(-2)] : crumbs)
 </script>
 
+{#snippet pin(n: Identity)}
+  {@const saved = entries.some((item) => item.taxid === n.taxid)}
+  <Button
+    class="pill"
+    aria-pressed={saved}
+    aria-label={(saved ? 'Remove from selection: ' : 'Add to selection: ') + n.name}
+    disabled={!saved && entries.length >= 1000}
+    onclick={() =>
+      saved
+        ? remove(n.taxid)
+        : add(n, n.taxid === branch?.root.taxid ? branch.requested : String(n.taxid))}
+  >
+    {#if saved}<Check size={15} />Selected{:else}<Plus size={15} />Select{/if}
+  </Button>
+{/snippet}
 <svelte:window onpopstate={restore} />
 <div class="shell">
   <header>
@@ -141,14 +183,23 @@
     <SegmentedControl aria-label="Explorer view" bind:value={view} onValueChange={changeView}>
       {#each modes as mode (mode.name)}
         <SegmentedControlItem value={mode.name}>
-          <mode.icon size={16} />{mode.name}
+          <mode.icon size={16} />{mode.name}{#if mode.name === 'Selection' && entries.length}<span
+              class="count"
+            >
+              {entries.length}
+            </span>{/if}
         </SegmentedControlItem>
       {/each}
     </SegmentedControl>
     {#key view}<Search
-        label={view === 'Compare' ? 'Find second taxon' : 'Find a taxon'}
-        choose={(id) => {
+        label={view === 'Compare'
+          ? 'Find second taxon'
+          : view === 'Selection'
+            ? 'Add a taxon'
+            : 'Find a taxon'}
+        choose={(id, record) => {
           if (view === 'Compare') second = id
+          else if (view === 'Selection') add(record, id)
           else focus(id)
         }}
       />{/key}
@@ -161,7 +212,7 @@
     {#if branch && selection}
       {@const current = branch}
       {@const chosen = selection}
-      {#if view !== 'Compare'}
+      {#if view !== 'Compare' && view !== 'Selection'}
         <nav class="crumb line" aria-label="Lineage">
           {#each shown as n, i (n.taxid)}
             {#if i}<ChevronRight size={13} />{/if}
@@ -186,12 +237,40 @@
         </div>
         {#if view === 'Radial atlas'}
           <div class="surface">
-            <Atlas {show} root={current.root} selected={chosen} {inspect} {focus} />
+            <Atlas {pin} {show} root={current.root} selected={chosen} {inspect} {focus} />
           </div>
         {/if}
       {/key}
-      {#if view === 'Compare'}
-        <Compare a={chosen} bind:second {focus} back={() => (view = 'Living tree')} />
+      {#if view === 'Selection'}
+        <Selection
+          bind:entries
+          bind:simple
+          bind:feedback
+          {add}
+          {remove}
+          current={chosen}
+          requested={operand ?? String(chosen.taxid)}
+          clear={() => {
+            entries = []
+            feedback = ''
+          }}
+          focus={(id) => {
+            view = 'Living tree'
+            focus(String(id))
+          }}
+        />
+      {:else if view === 'Compare'}
+        <Compare
+          connect={(first, last) => {
+            add(first, first.taxid === chosen.taxid ? operand : second)
+            add(last, last.taxid === chosen.taxid ? operand : second)
+            view = 'Selection'
+          }}
+          a={chosen}
+          bind:second
+          {focus}
+          back={() => (view = 'Living tree')}
+        />
       {:else if view === 'Living tree'}
         <section class="dock panel">
           <div aria-live="polite" class="selected">
@@ -214,6 +293,7 @@
               >
                 Parent
               </button>{/if}
+            {@render pin(chosen)}
             <button class="pill" onclick={() => show('Taxon details')}>
               <BookOpen size={15} />Inspect
             </button>

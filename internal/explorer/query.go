@@ -199,16 +199,12 @@ func (s *Server) connection(ctx context.Context, q url.Values) (result, error) {
 	for raw := range strings.SplitSeq(q.Get("ids"), ",") {
 		id, err := taxonomy.ParseID(raw)
 		if err != nil {
-			return result{}, err
+			return result{}, &taxonomy.InputError{Position: len(ids) + 1, Err: err}
 		}
 		ids = append(ids, id)
 	}
 	sel, err := taxonomy.Select(ctx, s.Index, ids)
 	if err != nil {
-		var input *taxonomy.InputError
-		if errors.As(err, &input) {
-			return result{}, input.Err
-		}
 		return result{}, err
 	}
 	tree, err := sel.ConnectingTree(ctx, s.Index, taxonomy.MaxTreeNodes)

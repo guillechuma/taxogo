@@ -104,11 +104,17 @@ func TestPinnedBrowser(t *testing.T) {
 			t.Errorf("%s: %s vs %s (%s)", path, got, out.String(), diagnostics.String())
 		}
 	}
-	for _, path := range []string{"subtree", "subtree?ids=1,,2", "subtree?ids=1&ids=2", "subtree?ids=1&simplify=false", "subtree?ids=1&format=json", "subtree?ids=" + strings.Repeat("1,", 1000) + "1", "update", "get?id=1&id=2", "tree?id=1&limit=1001", "search?q=", "get?id=01", "names?id=1&db=other", "children?id=1&offset=-1"} {
+	for _, path := range []string{
+		"subtree", "subtree?ids=1,,2", "subtree?ids=1&ids=2", "subtree?ids=1&simplify=false",
+		"subtree?ids=1&format=json", "subtree?ids=" + strings.Repeat("1,", 1000) + "1",
+		"update", "get?id=1&id=2", "tree?id=1&limit=1001", "search?q=", "get?id=01",
+		"names?id=1&db=other", "children?id=1&offset=-1",
+	} {
 		get("/api/"+path, 400, nil)
 	}
 	for id, code := range map[string]string{"102": "DELETED_TAXID", "999": "UNKNOWN_TAXID"} {
-		if !strings.Contains(get("/api/get?id="+id, 404, nil), code) {
+		body := get("/api/subtree?ids=1,"+id, 404, nil)
+		if !strings.Contains(body, "input 2") || !strings.Contains(body, code) || !strings.Contains(get("/api/get?id="+id, 404, nil), code) {
 			t.Error(code)
 		}
 	}

@@ -6,6 +6,8 @@ export type Taxon = {
   child_count: number
   depth: number
 }
+export type Identity = Pick<Taxon, 'taxid' | 'name' | 'rank'>
+export type Entry = Identity & { requested: string }
 export type NodeRecord = Omit<Taxon, 'depth'> & { level: number; omitted_children: number }
 export type Branch = {
   root: number
@@ -30,6 +32,7 @@ export type Reply<T> = {
   snapshot: string
   schema_version: number
   page?: { next_offset: number | null; offset: number; returned: number }
+  redirects?: { position: number; from: number; to: number }[]
   redirect?: { from: number; to: number }
 }
 export const snapshot = new URL(location.href).searchParams.get('snapshot') ?? ''

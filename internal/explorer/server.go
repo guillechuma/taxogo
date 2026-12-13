@@ -108,7 +108,12 @@ func (s *Server) handler(host string) http.Handler {
 		defer cancel()
 		res, err := s.query(ctx, strings.TrimPrefix(r.URL.Path, "/api/"), q)
 		if err != nil {
-			switch err {
+			cause := err
+			var input *taxonomy.InputError
+			if errors.As(err, &input) {
+				cause = input.Err
+			}
+			switch cause {
 			case invalid:
 				issue(w, pin, 400, "USAGE", err.Error())
 			case invalidName:

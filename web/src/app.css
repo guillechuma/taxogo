@@ -219,7 +219,7 @@ h2 {
   text-transform: uppercase;
   color: var(--mute);
 }
-@media (max-width: 900px) {
+@media (max-width: 1140px) {
   header {
     height: 114px;
     align-items: flex-start;
@@ -418,6 +418,32 @@ code {
     padding: 18px;
   }
 }
-a{color:var(--accent)}
-dialog .list p{margin:0}
-button:focus-visible,input:focus-visible{outline:2px solid var(--accent)}
+a {
+  color: var(--accent);
+}
+dialog .list p {
+  margin: 0;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.count {
+  font: 11px monospace;
+  border: 1px solid currentColor;
+  padding: 1px 5px;
+  border-radius: 12px;
+}
+.pill[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+@media (max-width: 550px) {
+  header [data-slot='segmented-control-item'] svg {
+    display: none;
+  }
+  header [data-slot='segmented-control-item'] {
+    font-size: 11px;
+    padding: 10px 6px;
+  }
+}

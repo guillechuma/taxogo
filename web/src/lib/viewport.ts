@@ -21,8 +21,36 @@ const map = definePrimitive({
           const label = el.querySelector<HTMLButtonElement>('.picked .name')
           if (label) api.camera.reveal(api.camera.rectOf(label), { padding: 25 })
         }
+        const locate = () => {
+          const label = el.querySelector<HTMLButtonElement>('.picked .name')
+          if (label && api.camera.get().zoom < 0.7)
+            api.camera.fit(api.camera.rectOf(label), { padding: 24 })
+          else follow()
+        }
+        const fit = () => {
+          const nodes = [...el.querySelectorAll<HTMLButtonElement>('.name')].map((node) =>
+            api.camera.rectOf(node),
+          )
+          if (!nodes.length) return
+          api.camera.fit(
+            {
+              left: Math.min(...nodes.map((n) => n.left)),
+              right: Math.max(...nodes.map((n) => n.right)),
+              top: Math.min(...nodes.map((n) => n.top)),
+              bottom: Math.max(...nodes.map((n) => n.bottom)),
+            },
+            { padding: { top: 10, left: 12, right: 12, bottom: 45 } },
+          )
+          follow()
+        }
+        el.addEventListener('locate-node', locate)
+        el.addEventListener('fit-tree', fit)
         el.addEventListener('follow-selection', follow)
-        return () => el.removeEventListener('follow-selection', follow)
+        return () => {
+          el.removeEventListener('follow-selection', follow)
+          el.removeEventListener('locate-node', locate)
+          el.removeEventListener('fit-tree', fit)
+        }
       },
       on: {
         wheel: (e, { api }) => api.camera.wheel(e),

@@ -13,11 +13,13 @@
   import Command from './Command.svelte'
   let {
     show,
+    pin,
     root,
     selected,
     inspect,
     focus,
   }: {
+    pin: import('svelte').Snippet<[NodeRecord]>
     show: (name: string) => void
     root: Taxon
     selected: Taxon
@@ -202,6 +204,7 @@
         shows up to four generations and 120 nodes.
       </p>
       <div class="line">
+        {@render pin(detail)}
         <button
           class="pill"
           onclick={() => {

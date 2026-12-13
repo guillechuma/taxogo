@@ -7,7 +7,14 @@
     second = $bindable(),
     focus,
     back,
-  }: { a: Taxon; second: string; focus: (id: string) => void; back: () => void } = $props()
+    connect,
+  }: {
+    connect: (first: Taxon, last: Taxon) => void
+    a: Taxon
+    second: string
+    focus: (id: string) => void
+    back: () => void
+  } = $props()
   let swap = $state(false)
   let result = $state.raw<{ path: Taxon[]; up: number; redirect?: string }>()
   let error = $state('')
@@ -85,6 +92,9 @@
     </div>
     <small>From A to B · {path.length} {path.length === 1 ? 'node' : 'nodes'} on the path</small>
     <div class="line">
+      <button class="pill primary" onclick={() => connect(path[0]!, path.at(-1)!)}>
+        Add pair to selection
+      </button>
       <Command text={command('compare', args)} label="Copy comparison" /><Command
         text={command('path', { ...args, limit: 1000, offset: 0 })}
         label="Copy path"
