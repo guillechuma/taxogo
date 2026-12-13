@@ -130,6 +130,9 @@ func (s *session) prepareSelection(cmd *cobra.Command, db *storage.Index, ids []
 
 func describeServe(d, options output.Object) {
 	options["--port"].(output.Object)["maximum"] = 65535
+	for _, flag := range []string{"--selection", "--full"} {
+		options[flag].(output.Object)["min_arguments_without_stdin"] = 1
+	}
 	schema := getSchema()
 	d["min_arguments"] = 0
 	d["max_arguments"] = maxSelectionInputs

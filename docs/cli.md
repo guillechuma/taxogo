@@ -273,6 +273,8 @@ A fatal error takes precedence over exit 6. Interrupts cancel work promptly and 
 
 One command registry drives parsing, help, projections and discovery. Each descriptor exposes `path` as a token array, `summary`, ordered `arguments`, `options` with types, defaults, bounds and exclusions, `formats`, `requires_db`, `supports_stdin`, `fields`, `default_fields`, ordering and possible error codes. Include JSON Schema 2020-12 definitions for machine success and failure envelopes. A schema describes allowed projected fields and nullability. Validate the specific requested field set separately.
 
+The descriptors for `commands`, `schema` and `version` also include `success_schema`, `error_schema` and `error_codes`. Their success envelopes require a null snapshot. Use `taxogo schema schema --json` to validate the descriptor envelope returned for any command, then use that command’s schemas for its responses.
+
 Binary, wire contract, snapshot and index format versions evolve independently. Additive optional metadata and new commands are allowed in v1. Consumers ignore unknown metadata and preserve unknown rank labels. Changing defaults, record types, ordering, identity semantics or exit meanings requires a new contract major. Publish migration examples before switching defaults.
 
 ## Local explorer
@@ -288,7 +290,7 @@ Run `taxogo serve [TAXID...] [--selection] [--full] [--stdin] [--db DIR] [--snap
 | `taxogo serve 9606 9598 --full` | Selection with every intermediate node |
 | `taxogo serve --stdin --json < ids.txt` | One selection from the entire file |
 
-`--selection` and `--full` each require at least one ID and imply Selection. `--stdin` takes no positional arguments. Use the same one-ID-per-line rules as [subtree](#minimal-connecting-trees) and close stdin to finish the selection. All selection launches accept 1–1,000 inputs. Before binding, TaxoGo validates the complete connecting tree against the 1,000-node limit even in Compact mode. A failed launch emits no readiness line. Invalid IDs and failed lookups identify the one-based input position. `TREE_LIMIT` and `INPUT_TOO_LONG` exit 2.
+`--selection` and `--full` each require at least one ID and imply Selection. `--stdin` takes no positional arguments. Use the same one-ID-per-line rules as [subtree](#minimal-connecting-trees) and close stdin to finish the selection. In `schema serve`, each of `--selection` and `--full` declares `min_arguments_without_stdin`. With `--stdin`, use the `stdin` descriptor for positional and line counts. All selection launches accept 1–1,000 inputs. Before binding, TaxoGo validates the complete connecting tree against the 1,000-node limit even in Compact mode. A failed launch emits no readiness line. Invalid IDs and failed lookups identify the one-based input position. `TREE_LIMIT` and `INPUT_TOO_LONG` exit 2.
 
 ### Readiness and replay
 

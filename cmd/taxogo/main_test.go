@@ -434,7 +434,38 @@ func TestCLI(t *testing.T) {
 		for _, part := range item.(object)["path"].([]any) {
 			parts = append(parts, part.(string))
 		}
-		paths = append(paths, strings.Join(parts, " "))
+		path := strings.Join(parts, " ")
+		paths = append(paths, path)
+		request := append([]string{"schema"}, parts...)
+		desc := decode(run(0, append(request, "--json")...))["data"].(object)
+		codes, ok := desc["error_codes"].([]any)
+		if !ok || len(codes) == 0 || desc["success_schema"] == nil || desc["error_schema"] == nil {
+			t.Fatalf("%s: incomplete discovery metadata", path)
+		}
+		if path == "commands" || path == "version" || path == "schema" {
+			props := desc["success_schema"].(object)["properties"].(object)
+			if props["snapshot"].(object)["type"] != "null" || desc["requires_db"] != false || !reflect.DeepEqual(codes, []any{"USAGE", "IO_ERROR"}) {
+				t.Fatal(path, desc)
+			}
+			data := props["data"].(object)
+			if path == "commands" {
+				if data["type"] != "array" {
+					t.Fatal(data)
+				}
+				data = data["items"].(object)
+			}
+			shape := data["properties"].(object)
+			keys := map[string][]string{
+				"commands": {"path", "formats", "summary"},
+				"schema":   {"success_schema", "error_schema", "error_codes", "options", "arguments", "requires_db", "supports_stdin"},
+				"version":  {"version", "schema_versions"},
+			}
+			for _, key := range keys[path] {
+				if shape[key] == nil {
+					t.Fatalf("%s missing %s", path, key)
+				}
+			}
+		}
 	}
 	if strings.Join(paths, ",") != "children,commands,compare,contains,db info,db list,db use,db verify,descendants,distance,get,init,lca,lineage,names,parent,path,random,ranks,resolve,schema,search,serve,siblings,stats,subtree,tree,update,validate,version" {
 		t.Fatal(paths)

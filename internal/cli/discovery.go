@@ -90,7 +90,10 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		c.LocalNonPersistentFlags().VisitAll(describe)
 		c.InheritedFlags().VisitAll(describe)
 		d["options"] = options
-		if c.Name() == "serve" {
+		switch c.Name() {
+		case "commands", "schema", "version":
+			describeDiscovery(c.Name(), d)
+		case "serve":
 			describeServe(d, options)
 		}
 		if c.Flags().Lookup("jsonl") != nil {
@@ -142,6 +145,57 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		return s.respond(cmd, d, string(text)+"\n")
 	}
 	return fmt.Errorf("unknown command %q", strings.Join(args, " "))
+}
+
+func describeDiscovery(name string, d output.Object) {
+	str := output.Object{"type": "string"}
+	stringsList := output.Object{"type": "array", "items": str}
+	summaryFields := output.Object{
+		"path":    output.Object{"type": "array", "minItems": 1, "items": str},
+		"summary": str,
+		"formats": output.Object{"type": "array", "minItems": 1, "items": str},
+	}
+	required := []string{"path", "summary", "formats"}
+	var data output.Object
+	d["min_arguments"], d["max_arguments"] = 0, 0
+	switch name {
+	case "commands":
+		d["ordering"] = "command path ascending"
+		data = output.Object{"type": "array", "items": output.Object{
+			"type": "object", "required": required, "properties": summaryFields,
+		}}
+	case "schema":
+		d["min_arguments"], d["max_arguments"] = 1, 2
+		required = append(required, "arguments", "options", "requires_db", "supports_stdin", "success_schema", "error_schema", "error_codes")
+		summaryFields["arguments"] = stringsList
+		summaryFields["options"] = output.Object{"type": "object", "additionalProperties": output.Object{
+			"type": "object", "required": []string{"type", "description", "default"},
+			"properties": output.Object{"type": str, "description": str},
+		}}
+		for _, k := range []string{"requires_db", "supports_stdin"} {
+			summaryFields[k] = output.Object{"type": "boolean"}
+		}
+		for _, k := range []string{"success_schema", "error_schema"} {
+			summaryFields[k] = output.Object{"type": "object", "required": []string{"$schema", "type", "properties"}}
+		}
+		summaryFields["error_codes"] = output.Object{"type": "array", "minItems": 1, "items": str}
+		data = output.Object{"type": "object", "required": required, "properties": summaryFields}
+	case "version":
+		data = output.Object{
+			"type": "object", "required": []string{"version", "schema_versions"},
+			"properties": output.Object{
+				"version": str,
+				"schema_versions": output.Object{"type": "array", "minItems": 1, "uniqueItems": true,
+					"items": output.Object{"type": "integer", "minimum": 1}},
+			},
+		}
+	}
+	d["success_schema"] = output.Object{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type":    "object", "required": []string{"schema_version", "snapshot", "data"},
+		"properties": output.Object{"schema_version": output.Object{"const": 1}, "snapshot": output.Object{"type": "null"}, "data": data},
+	}
+	d["error_codes"] = []string{"USAGE", "IO_ERROR"}
 }
 
 func getSchema() output.Object {

@@ -37,8 +37,19 @@ func TestServe(t *testing.T) {
 		return string(out)
 	}
 	t.Setenv("TAXOGO_DB", filepath.Join(dir, "db"))
-	if !strings.Contains(run(0, "schema", "serve", "--json"), "65535") {
-		t.Fatal("missing port schema")
+	var desc struct {
+		Data struct {
+			Options map[string]map[string]any
+			Stdin   map[string]any
+		}
+	}
+	if err := json.Unmarshal([]byte(run(0, "schema", "serve", "--json")), &desc); err != nil {
+		t.Fatal(err)
+	}
+	opts := desc.Data.Options
+	if opts["--port"]["maximum"] != 65535.0 || opts["--selection"]["min_arguments_without_stdin"] != 1.0 ||
+		opts["--full"]["min_arguments_without_stdin"] != 1.0 || desc.Data.Stdin["positional_arguments"] != 0.0 {
+		t.Fatal("incorrect serve constraints", desc.Data)
 	}
 	run(2, "serve", "--host", "0.0.0.0")
 	run(2, "serve", "--port", "65536")
