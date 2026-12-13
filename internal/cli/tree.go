@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,16 +12,34 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func (s *session) treeCommand() *cobra.Command {
+const maxSelectionInputs = 1000
+
+func (s *session) treeCommand(connect bool) *cobra.Command {
 	var depth, limit int
-	var newick bool
+	var newick, stdin bool
 	var fields string
 	cmd := &cobra.Command{Use: "tree TAXID", Short: "Show a bounded subtree including its root", Args: cobra.ExactArgs(1)}
 	f := cmd.Flags()
-	f.IntVar(&depth, "depth", 2, "maximum edges below the root (0–64, 0 shows only the root)")
-	f.IntVar(&limit, "limit", 50, "total node budget including the root (1–1000)")
+	columns := output.TreeFields
+	if connect {
+		cmd.Use = "subtree TAXID [TAXID...]"
+		cmd.Short = "Connect selected taxa at their lowest common ancestor (* marks selections)"
+		cmd.Example = "  taxogo subtree 9606 9598 10090 --json\n  taxogo subtree --stdin --newick < taxids.txt"
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			if stdin {
+				return cobra.NoArgs(c, args)
+			}
+			return cobra.RangeArgs(1, maxSelectionInputs)(c, args)
+		}
+		columns = output.ConnectionFields
+		f.BoolVar(&stdin, "stdin", false, "read one selection of 1–1000 TaxIDs, one per line, instead of arguments")
+		f.IntVar(&limit, "limit", taxonomy.MaxTreeNodes, "maximum total nodes (1–1000), fail if exceeded")
+	} else {
+		f.IntVar(&depth, "depth", 2, "maximum edges below the root (0–64, 0 shows only the root)")
+		f.IntVar(&limit, "limit", 50, "total node budget including the root (1–1000)")
+	}
 	f.BoolVar(&newick, "newick", false, "export annotated Newick instead of terminal text")
-	f.StringVar(&fields, "fields", output.TreeFields.Names(), "comma-separated node fields for JSON, JSONL or TSV")
+	f.StringVar(&fields, "fields", columns.Names(), "comma-separated node fields for JSON, JSONL or TSV")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		machine := s.json || s.jsonl || s.tsv
 		if newick && machine {
@@ -30,15 +49,24 @@ func (s *session) treeCommand() *cobra.Command {
 			return errors.New("--fields requires --json, --jsonl or --tsv")
 		}
 		if err := taxonomy.ValidateTreeBounds(depth, limit); err != nil {
+			if connect {
+				return errors.New("limit must be 1–1000")
+			}
 			return err
 		}
-		p, err := output.TreeFields.Select(fields)
+		p, err := columns.Select(fields)
 		if err != nil {
 			return &failure{"INVALID_FIELD", 2, err}
 		}
-		id, err := taxonomy.ParseID(args[0])
-		if err != nil {
-			return operational(err)
+		ids := make([]taxonomy.ID, len(args))
+		for i, arg := range args {
+			ids[i], err = taxonomy.ParseID(arg)
+			if err != nil {
+				if connect {
+					err = &taxonomy.InputError{Position: i + 1, Err: err}
+				}
+				return operational(err)
+			}
 		}
 		ctx := cmd.Context()
 		db, err := storage.Open(ctx, s.dir, s.pin)
@@ -47,13 +75,32 @@ func (s *session) treeCommand() *cobra.Command {
 		}
 		defer db.Close()
 		s.snapshot = db.Snapshot
-		root, err := s.canonical(cmd, db, id)
-		if err != nil {
-			return err
-		}
-		tree, err := taxonomy.Subtree(ctx, db, root, depth, limit)
-		if err != nil {
-			return operational(err)
+		var tree taxonomy.Tree
+		if connect {
+			if stdin {
+				ids, err = readSelection(cmd)
+				if err != nil {
+					return err
+				}
+			}
+			selection, err := taxonomy.Select(ctx, db, ids)
+			if err != nil {
+				return operational(err)
+			}
+			tree, err = selection.ConnectingTree(ctx, db, limit)
+			if err != nil {
+				return operational(err)
+			}
+			s.noteRedirects(cmd, selection)
+		} else {
+			root, err := s.canonical(cmd, db, ids[0])
+			if err != nil {
+				return err
+			}
+			tree, err = taxonomy.Subtree(ctx, db, root, depth, limit)
+			if err != nil {
+				return operational(err)
+			}
 		}
 		switch {
 		case newick:
@@ -64,10 +111,43 @@ func (s *session) treeCommand() *cobra.Command {
 			}
 			return writeTSV(cmd, p, slices.Collect(tree.Preorder()))
 		case s.json || s.jsonl:
+			if connect {
+				return s.respond(cmd, output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}, "")
+			}
 			return s.respond(cmd, output.TreeRecord(tree, depth, limit, p), "")
 		default:
 			return s.respond(cmd, nil, output.TerminalTree(tree))
 		}
 	}
 	return cmd
+}
+
+// Unlike a batch, all lines contribute to one atomic result.
+func readSelection(cmd *cobra.Command) ([]taxonomy.ID, error) {
+	ctx, cancel := context.WithCancel(cmd.Context())
+	defer cancel()
+	var ids []taxonomy.ID
+	for item := range operands(ctx, cmd.InOrStdin()) {
+		if item.err != nil {
+			return nil, operational(item.err)
+		}
+		if len(ids) == maxSelectionInputs {
+			return nil, fmt.Errorf("expected at most %d TaxIDs", maxSelectionInputs)
+		}
+		if item.oversized {
+			return nil, &failure{"INPUT_TOO_LONG", 2, &taxonomy.InputError{Position: len(ids) + 1, Err: errors.New("TaxID exceeds 64 KiB")}}
+		}
+		id, err := taxonomy.ParseID(item.value)
+		if err != nil {
+			return nil, operational(&taxonomy.InputError{Position: len(ids) + 1, Err: err})
+		}
+		ids = append(ids, id)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, taxonomy.ErrEmptySelection
+	}
+	return ids, nil
 }

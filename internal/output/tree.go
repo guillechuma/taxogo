@@ -8,7 +8,7 @@ import (
 	"github.com/guillechuma/taxogo/internal/taxonomy"
 )
 
-var TreeFields = Columns[*taxonomy.TreeNode]{
+var commonTreeFields = Columns[*taxonomy.TreeNode]{
 	{"taxid", "integer", func(n *taxonomy.TreeNode) any { return n.ID }},
 	{"parent", "integer", func(n *taxonomy.TreeNode) any {
 		if n.Level == 0 {
@@ -20,8 +20,10 @@ var TreeFields = Columns[*taxonomy.TreeNode]{
 	{"name", "string", func(n *taxonomy.TreeNode) any { return n.Name }},
 	{"rank", "string", func(n *taxonomy.TreeNode) any { return n.Rank }},
 	{"child_count", "integer", func(n *taxonomy.TreeNode) any { return n.ChildCount }},
-	{"omitted_children", "integer", func(n *taxonomy.TreeNode) any { return n.Omitted() }},
 }
+
+var TreeFields = append(commonTreeFields, field[*taxonomy.TreeNode]{"omitted_children", "integer", func(n *taxonomy.TreeNode) any { return n.Omitted() }})
+var ConnectionFields = append(commonTreeFields, field[*taxonomy.TreeNode]{"selected", "boolean", func(n *taxonomy.TreeNode) any { return n.Selected }})
 
 // Keep terminal and Newick labels on one line even for local archives.
 func label(s string) string {
@@ -38,8 +40,11 @@ func TerminalTree(t taxonomy.Tree) string {
 	var visit func(*taxonomy.TreeNode, string, string)
 	visit = func(n *taxonomy.TreeNode, prefix, edge string) {
 		fmt.Fprintf(&b, "%s%s%s [%d, %s]", prefix, edge, label(n.Name), n.ID, label(n.Rank))
-		if n.Omitted() > 0 {
+		if t.Truncated && n.Omitted() > 0 {
 			fmt.Fprintf(&b, " … (+%d)", n.Omitted())
+		}
+		if n.Selected {
+			b.WriteString(" *")
 		}
 		b.WriteByte('\n')
 		switch edge {
@@ -80,11 +85,16 @@ func Newick(t taxonomy.Tree, snapshot string) string {
 		// Some readers keep just one comment per node.
 		if n == t.Root {
 			fmt.Fprintf(&b, "[snapshot=%s,truncated=%t", snapshot, t.Truncated)
-			if n.Omitted() > 0 {
+			if t.Truncated && n.Omitted() > 0 {
 				fmt.Fprintf(&b, ",omitted_children=%d", n.Omitted())
 			}
+			if n.Selected {
+				b.WriteString(",selected=true")
+			}
 			b.WriteByte(']')
-		} else if n.Omitted() > 0 {
+		} else if n.Selected {
+			b.WriteString("[selected=true]")
+		} else if t.Truncated && n.Omitted() > 0 {
 			fmt.Fprintf(&b, "[omitted_children=%d]", n.Omitted())
 		}
 	}
@@ -93,10 +103,14 @@ func Newick(t taxonomy.Tree, snapshot string) string {
 	return b.String()
 }
 
-func TreeRecord(tree taxonomy.Tree, depth, limit int, fields Columns[*taxonomy.TreeNode]) Object {
+func TreeNodes(tree taxonomy.Tree, fields Columns[*taxonomy.TreeNode]) []Object {
 	nodes := make([]Object, 0, tree.Size)
 	for node := range tree.Preorder() {
 		nodes = append(nodes, fields.Record(node))
 	}
-	return Object{"root": tree.Root.ID, "depth": depth, "limit": limit, "truncated": tree.Truncated, "nodes": nodes}
+	return nodes
+}
+
+func TreeRecord(tree taxonomy.Tree, depth, limit int, fields Columns[*taxonomy.TreeNode]) Object {
+	return Object{"root": tree.Root.ID, "depth": depth, "limit": limit, "truncated": tree.Truncated, "nodes": TreeNodes(tree, fields)}
 }

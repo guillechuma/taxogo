@@ -116,7 +116,9 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		if c.Flags().Lookup("jsonl") != nil && c.Name() != "search" && c.Name() != "resolve" {
 			describeTaxonQuery(c, d, options)
 		}
-		if c.Flags().Lookup("stdin") != nil {
+		if c.Name() == "subtree" {
+			d["stdin"] = output.Object{"encoding": "UTF-8", "operand_per_line": true, "max_operand_bytes": maxOperand, "positional_arguments": 0, "min_operands": 1, "max_operands": maxSelectionInputs, "atomic": true}
+		} else if c.Flags().Lookup("stdin") != nil {
 			options["--stdin"].(output.Object)["requires"] = []string{"--jsonl"}
 			d["stdin"] = output.Object{
 				"encoding": "UTF-8", "operand_per_line": true, "max_operand_bytes": maxOperand,
@@ -235,14 +237,18 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 	schema := getSchema()
 	props := schema["properties"].(output.Object)
 	codes := []string{"USAGE", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
-	if c.Annotations["relationship"] != "" {
+	if c.Annotations["relationship"] != "" || c.Name() == "subtree" {
 		delete(props, "redirect")
 		props["redirects"] = output.Object{"type": "array", "items": output.Object{
 			"type": "object", "required": []string{"position", "from", "to"},
 			"properties": output.Object{"position": output.Object{"type": "integer", "minimum": 1}, "from": output.Object{"type": "integer"}, "to": output.Object{"type": "integer"}},
 		}}
 		d["min_arguments"] = 2
-		if c.Name() != "lca" {
+		if c.Name() == "subtree" {
+			d["min_arguments"] = 1
+			d["max_arguments"] = maxSelectionInputs
+			codes = append(codes, "TREE_LIMIT", "INPUT_TOO_LONG")
+		} else if c.Name() != "lca" {
 			d["max_arguments"] = 2
 		}
 	}
@@ -252,8 +258,8 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		d["default_fields"] = strings.Split(fields.DefValue, ",")
 	}
 	switch c.Name() {
-	case "tree":
-		describeTree(d, options, props)
+	case "tree", "subtree":
+		describeTree(d, options, props, c.Name() == "subtree")
 	case "names":
 		d["fields"] = output.NameFields.Schema()
 		d["ordering"] = "scientific names first, then class, normalized name, spelling and unique name"
@@ -287,7 +293,7 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 		}
 		props["data"] = output.Object{"type": "object", "required": []string{c.Name()}, "properties": output.Object{c.Name(): value}}
 	}
-	if fields, ok := d["fields"]; ok && c.Name() != "tree" {
+	if fields, ok := d["fields"]; ok && c.Name() != "tree" && c.Name() != "subtree" {
 		props["data"].(output.Object)["properties"] = fields
 	}
 	if order := c.Annotations["ordering"]; order != "" {
@@ -335,23 +341,32 @@ func describeDatabase(c *cobra.Command, d output.Object) {
 	d["error_codes"] = codes
 }
 
-func describeTree(d, options, props output.Object) {
-	fields := output.TreeFields.Schema()
-	d["fields"] = fields
-	d["ordering"] = "allocate breadth first in parent order, siblings by ascending TaxID, emit preorder"
+func describeTree(d, options, props output.Object, connecting bool) {
 	d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv", "--newick"}}
 	options["--fields"].(output.Object)["requires_one_of"] = []string{"--json", "--jsonl", "--tsv"}
-	options["--depth"].(output.Object)["maximum"] = taxonomy.MaxTreeDepth
 	options["--limit"].(output.Object)["maximum"] = taxonomy.MaxTreeNodes
-	node := output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": fields}
-	props["data"] = output.Object{
-		"type": "object", "required": []string{"root", "depth", "limit", "truncated", "nodes"},
-		"properties": output.Object{
-			"root":      output.Object{"type": "integer", "minimum": 1},
-			"depth":     output.Object{"type": "integer", "minimum": 0, "maximum": taxonomy.MaxTreeDepth},
-			"limit":     output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxTreeNodes},
-			"truncated": output.Object{"type": "boolean"},
-			"nodes":     output.Object{"type": "array", "minItems": 1, "maxItems": taxonomy.MaxTreeNodes, "items": node},
-		},
+	data := output.Object{
+		"root":  output.Object{"type": "integer", "minimum": 1},
+		"limit": output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxTreeNodes},
 	}
+	var required []string
+	if connecting {
+		d["fields"] = output.ConnectionFields.Schema()
+		d["ordering"] = "minimal connecting tree in preorder, siblings by ascending TaxID, inputs in request order"
+		required = []string{"root", "inputs", "limit", "nodes"}
+		data["inputs"] = output.Object{
+			"type": "array", "minItems": 1, "maxItems": maxSelectionInputs,
+			"items": output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxID},
+		}
+	} else {
+		d["fields"] = output.TreeFields.Schema()
+		d["ordering"] = "allocate breadth first in parent order, siblings by ascending TaxID, emit preorder"
+		options["--depth"].(output.Object)["maximum"] = taxonomy.MaxTreeDepth
+		required = []string{"root", "depth", "limit", "truncated", "nodes"}
+		data["depth"] = output.Object{"type": "integer", "minimum": 0, "maximum": taxonomy.MaxTreeDepth}
+		data["truncated"] = output.Object{"type": "boolean"}
+	}
+	node := output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": d["fields"]}
+	data["nodes"] = output.Object{"type": "array", "minItems": 1, "maxItems": taxonomy.MaxTreeNodes, "items": node}
+	props["data"] = output.Object{"type": "object", "required": required, "properties": data}
 }

@@ -71,12 +71,7 @@ func (s *session) relationship(cmd *cobra.Command, args []string, o taxonOptions
 	if err != nil {
 		return operational(err)
 	}
-	s.redirects = output.Redirects(selection)
-	if !s.json && !s.jsonl {
-		for _, r := range s.redirects {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Input %v: TaxID %v merged into %v\n", r["position"], r["from"], r["to"])
-		}
-	}
+	s.noteRedirects(cmd, selection)
 	if cmd.Name() == "lca" {
 		ancestor, err := selection.CommonAncestor(ctx, db)
 		if err != nil {
@@ -106,4 +101,13 @@ func (s *session) scalarResult(cmd *cobra.Command, value any) error {
 		text = cmd.Name() + "\n" + text
 	}
 	return s.respond(cmd, output.Object{cmd.Name(): value}, text)
+}
+
+func (s *session) noteRedirects(cmd *cobra.Command, selection taxonomy.Selection) {
+	s.redirects = output.Redirects(selection)
+	if !s.json && !s.jsonl {
+		for _, r := range s.redirects {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Input %v: TaxID %v merged into %v\n", r["position"], r["from"], r["to"])
+		}
+	}
 }

@@ -45,15 +45,16 @@ type failure struct {
 func (f *failure) Error() string { return f.err.Error() }
 
 var failures = map[error]failure{
-	taxonomy.ErrNoMatch:     {"NO_MATCH", 3, taxonomy.ErrNoMatch},
-	taxonomy.ErrHierarchy:   {"INDEX_CORRUPT", 4, taxonomy.ErrHierarchy},
-	taxonomy.ErrInvalid:     {"INVALID_TAXID", 2, taxonomy.ErrInvalid},
-	taxonomy.ErrDeleted:     {"DELETED_TAXID", 3, taxonomy.ErrDeleted},
-	taxonomy.ErrUnknown:     {"UNKNOWN_TAXID", 3, taxonomy.ErrUnknown},
-	storage.ErrMissing:      {"DB_MISSING", 4, storage.ErrMissing},
-	storage.ErrSnapshot:     {"SNAPSHOT_NOT_FOUND", 4, storage.ErrSnapshot},
-	storage.ErrIncompatible: {"INDEX_INCOMPATIBLE", 4, storage.ErrIncompatible},
-	storage.ErrCorrupt:      {"INDEX_CORRUPT", 4, storage.ErrCorrupt},
+	taxonomy.ErrConnectionLimit: {"TREE_LIMIT", 2, taxonomy.ErrConnectionLimit},
+	taxonomy.ErrNoMatch:         {"NO_MATCH", 3, taxonomy.ErrNoMatch},
+	taxonomy.ErrHierarchy:       {"INDEX_CORRUPT", 4, taxonomy.ErrHierarchy},
+	taxonomy.ErrInvalid:         {"INVALID_TAXID", 2, taxonomy.ErrInvalid},
+	taxonomy.ErrDeleted:         {"DELETED_TAXID", 3, taxonomy.ErrDeleted},
+	taxonomy.ErrUnknown:         {"UNKNOWN_TAXID", 3, taxonomy.ErrUnknown},
+	storage.ErrMissing:          {"DB_MISSING", 4, storage.ErrMissing},
+	storage.ErrSnapshot:         {"SNAPSHOT_NOT_FOUND", 4, storage.ErrSnapshot},
+	storage.ErrIncompatible:     {"INDEX_INCOMPATIBLE", 4, storage.ErrIncompatible},
+	storage.ErrCorrupt:          {"INDEX_CORRUPT", 4, storage.ErrCorrupt},
 }
 
 func operational(err error) *failure {
@@ -140,7 +141,7 @@ func (s *session) command() *cobra.Command {
 		}})
 	root.PersistentFlags().VisitAll(singleUse)
 	search, resolve := s.nameCommand(false), s.nameCommand(true)
-	queries := []*cobra.Command{search, resolve, s.treeCommand()}
+	queries := []*cobra.Command{search, resolve, s.treeCommand(false), s.treeCommand(true)}
 	for _, spec := range navigation {
 		queries = append(queries, s.taxonCommand(spec))
 	}
