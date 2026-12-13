@@ -29,6 +29,8 @@ Run either command and open the printed URL on this computer. The first starts a
 
 In **Living tree**, click a name to inspect it, use + to fetch its children, or choose Focus to move into that branch. Zoom in for ranks and TaxIDs. **Radial atlas** gives a bounded overview of the same classification. **Compare** traces a path from the selected taxon to a second search result. Click the snapshot in the footer for provenance and a pinned launch command.
 
+Open **Selection** and choose **Paste IDs**. Try `9606 9598 10090 7955 7227` on the reference snapshot to connect five species at Bilateria. Switch between the compact view and all 86 nodes, reveal hidden ancestors, copy a pinned query or export a ZIP. You can also build a selection as you browse the tree and atlas.
+
 See the [explorer guide](docs/explorer.md) for paging, cutoffs, exports and automation.
 
 ## Install for agents
@@ -252,7 +254,7 @@ With `TAXOGO_DB` pointing to a full snapshot and `./taxogo` built, run `go run .
 | --- | --- |
 | Available now | Download, import, switch and verify snapshots, get a taxon, search and resolve names, navigate and compare taxa, inspect IDs and names, summarize subtrees, render trees, export Newick, sample taxa, discover schemas, process batches, recover from errors and install the agent skill |
 | Operations and integration | Monitor performance and publish releases |
-| Visualization | Living tree, radial atlas and comparisons via `taxogo serve` |
+| Visualization | Living tree, radial atlas, comparisons and multi-taxon selections via `taxogo serve` |
 
 The browser shares the Go query engine and loads small branches on demand. A browser, HTTP server or MCP connection will never be required for CLI queries.
 

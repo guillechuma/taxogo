@@ -27,9 +27,23 @@ Angular width is proportional to the number of **visible tips** in the displayed
 
 Select a record, switch to Compare and use the search box for the second taxon. The branch point is the lowest common ancestor. The distance is the number of edges from the first record up to this ancestor and back down to the second. Swap endpoints to change direction. Choose a node on the path to focus it in the tree. For example, compare TaxIDs 9606 and 9598 in the reference snapshot to see four edges through Homininae.
 
+## Selection
+
+Use **Select** in Living tree or Radial atlas to keep a taxon while exploring other branches. In Compare, **Add pair to selection** keeps both endpoints. Open **Selection** to see how they connect. Search by name or TaxID here to add a taxon without changing the branch you were browsing.
+
+**Paste IDs** accepts spaces, commas and new lines. **Edit IDs** opens the current list for replacement. The list is checked against the pinned snapshot before replacing the previous selection. A failed lookup identifies the input position, starting at one. Merged IDs show the requested ID and its replacement. The first occurrence of each current TaxID wins. To preserve duplicate operands and every redirect position, use [subtree --stdin](cli.md#minimal-connecting-trees) directly.
+
+Try `9606 9598 10090 7955 7227` with the reference snapshot. The lowest common ancestor is Bilateria. The tree spans 85 classification edges in both views.
+
+- **Compact** keeps the nine selected and branching nodes in this example. Green dots mark selected taxa, including selected ancestors. Gold counts show how many intermediate taxa each incoming edge hides. Click a count to open the full path at its first hidden taxon.
+- **Full** displays all 86 nodes. Click a name to trace its path to the root. Select a connector to keep it visible in Compact. Click a list entry to locate it on the canvas. Drag the background, zoom, or use the fit control to return to an overview. **Focus** opens a taxon in Living tree.
+- **Copy query** reproduces the visible topology with `taxogo subtree`, the retained input order, the snapshot digest and the current simplification setting. **Export ZIP** downloads the [four-file bundle](cli.md#tree-exports) for the selection. The full connection must fit within 1,000 nodes, even in Compact. If it exceeds that limit, remove taxa or edit the list.
+
+Selections live in the current page and survive changes of view and branch. Reloading or opening a copied focus URL starts a fresh selection. Save the command or bundle before closing the page.
+
 ## Export and reproduce
 
-Export always issues a fresh `tree` query at the selected taxon. Pages, expanded branches and search filters do not determine the download. The preview defaults to depth 2 and a budget of 50 total nodes including the root. Depth ranges from 0 to 64 and the node limit from 1 to 1,000. The [tree contract](cli.md#bounded-trees) explains allocation order and cutoff semantics.
+In Living tree and Radial atlas, **Export** issues a fresh `tree` query at the selected taxon. Pages, expanded branches and search filters do not determine the download. The preview defaults to depth 2 and a budget of 50 total nodes including the root. Depth ranges from 0 to 64 and the node limit from 1 to 1,000. The [tree contract](cli.md#bounded-trees) explains allocation order and cutoff semantics.
 
 The preview shows every omitted direct count. Keep the JSON alongside annotated Newick because downstream tools may discard comments. The local file names include the canonical TaxID, short digest, depth and limit. Use the full snapshot ID from JSON or the footer when reproducing a result. The launch command assumes the same archive is installed in the selected database. Import time describes the local import.
 
