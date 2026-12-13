@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,20 @@ func TestServe(t *testing.T) {
 	run(0, "init", "--from", archive)
 	run(4, "serve", "--snapshot", "sha256:"+strings.Repeat("0", 64))
 	run(3, "serve", "102")
+	run(2, "serve", "--selection")
+	run(2, "serve", "--full")
+	run(2, "serve", "--stdin", "1")
+	run(2, "serve", "--stdin")
+	run(2, append([]string{"serve"}, strings.Fields(strings.Repeat("1 ", 1001))...)...)
+	for _, bad := range []string{"01", "102", "999"} {
+		code := 3
+		if bad == "01" {
+			code = 2
+		}
+		if out := run(code, "serve", "1", bad, "--json"); !strings.Contains(out, `"position":2`) || strings.Contains(out, "http://") {
+			t.Fatal(out)
+		}
+	}
 	cmd := exec.CommandContext(ctx, bin, "serve", "101", "--json")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
@@ -103,5 +118,66 @@ func TestServe(t *testing.T) {
 	}
 	if err = cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 130 || stderr.Len() != 0 {
 		t.Fatalf("shutdown: %v %s", err, stderr.String())
+	}
+	checkSelectionLaunch(t, ctx, bin, ready.Snapshot)
+}
+
+func checkSelectionLaunch(t *testing.T, ctx context.Context, bin, pin string) {
+	t.Helper()
+	for _, tc := range []struct {
+		args            []string
+		stdin, fragment string
+		full            bool
+	}{
+		{[]string{"101", "1", "9606", "101"}, "", "#selection=101,1,9606,101", false},
+		{[]string{"--stdin", "--full"}, "101\n1\n9606\n101", "#selection=101,1,9606,101&full=1", true},
+		{[]string{"--selection", "101"}, "", "#selection=101", false},
+	} {
+		cmd := exec.CommandContext(ctx, bin, append([]string{"serve", "--snapshot", pin, "--json"}, tc.args...)...)
+		cmd.Stdin = strings.NewReader(tc.stdin)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(out)
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Process.Signal(os.Interrupt); err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Wait(); err == nil || cmd.ProcessState.ExitCode() != 130 || stderr.Len() != 0 || reader.Buffered() != 0 {
+			t.Fatal(err, stderr.String())
+		}
+		var ready struct {
+			Snapshot string
+			Data     struct {
+				URL, View        string
+				Taxid, Root      int
+				Simplified       bool
+				Inputs, Selected []int
+			}
+			Redirects []struct{ Position, From, To int }
+		}
+		if err = json.Unmarshal(line, &ready); err != nil {
+			t.Fatal(err)
+		}
+		d := ready.Data
+		if ready.Snapshot != pin || d.View != "selection" || d.Simplified == tc.full || d.Root != d.Taxid || !strings.HasSuffix(d.URL, tc.fragment) || len(ready.Redirects) == 0 || ready.Redirects[0].Position != 1 || ready.Redirects[0].To != 9606 {
+			t.Fatal(string(line))
+		}
+		if len(d.Inputs) == 1 {
+			if tc.fragment != "#selection=101" || d.Root != 9606 || !slices.Equal(d.Selected, []int{9606}) {
+				t.Fatal(string(line))
+			}
+		} else if d.Root != 1 || !slices.Equal(d.Inputs, []int{101, 1, 9606, 101}) || !slices.Equal(d.Selected, []int{9606, 1}) || len(ready.Redirects) != 2 || ready.Redirects[1].Position != 4 {
+			t.Fatal(string(line))
+		}
 	}
 }

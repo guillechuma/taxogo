@@ -75,15 +75,9 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 		if err != nil {
 			return &failure{"INVALID_FIELD", 2, err}
 		}
-		ids := make([]taxonomy.ID, len(args))
-		for i, arg := range args {
-			ids[i], err = taxonomy.ParseID(arg)
-			if err != nil {
-				if connect {
-					err = &taxonomy.InputError{Position: i + 1, Err: err}
-				}
-				return operational(err)
-			}
+		ids, err := parseTaxIDs(args, connect)
+		if err != nil {
+			return err
 		}
 		ctx := cmd.Context()
 		db, err := storage.Open(ctx, s.dir, s.pin)
@@ -184,6 +178,21 @@ func readSelection(cmd *cobra.Command) ([]taxonomy.ID, error) {
 	}
 	if len(ids) == 0 {
 		return nil, taxonomy.ErrEmptySelection
+	}
+	return ids, nil
+}
+
+func parseTaxIDs(args []string, positional bool) ([]taxonomy.ID, error) {
+	ids := make([]taxonomy.ID, len(args))
+	for i, arg := range args {
+		id, err := taxonomy.ParseID(arg)
+		if err != nil {
+			if positional {
+				err = &taxonomy.InputError{Position: i + 1, Err: err}
+			}
+			return nil, operational(err)
+		}
+		ids[i] = id
 	}
 	return ids, nil
 }

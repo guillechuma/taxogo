@@ -116,7 +116,7 @@ func (s *session) schema(cmd *cobra.Command, args []string) error {
 		if c.Flags().Lookup("jsonl") != nil && c.Name() != "search" && c.Name() != "resolve" {
 			describeTaxonQuery(c, d, options)
 		}
-		if c.Name() == "subtree" {
+		if c.Name() == "subtree" || c.Name() == "serve" {
 			d["stdin"] = output.Object{"encoding": "UTF-8", "operand_per_line": true, "max_operand_bytes": maxOperand, "positional_arguments": 0, "min_operands": 1, "max_operands": maxSelectionInputs, "atomic": true}
 		} else if c.Flags().Lookup("stdin") != nil {
 			options["--stdin"].(output.Object)["requires"] = []string{"--jsonl"}
@@ -239,10 +239,7 @@ func describeTaxonQuery(c *cobra.Command, d, options output.Object) {
 	codes := []string{"USAGE", "INVALID_TAXID", "UNKNOWN_TAXID", "DELETED_TAXID", "DB_MISSING", "SNAPSHOT_NOT_FOUND", "INDEX_INCOMPATIBLE", "INDEX_CORRUPT", "IO_ERROR"}
 	if c.Annotations["relationship"] != "" || c.Name() == "subtree" {
 		delete(props, "redirect")
-		props["redirects"] = output.Object{"type": "array", "items": output.Object{
-			"type": "object", "required": []string{"position", "from", "to"},
-			"properties": output.Object{"position": output.Object{"type": "integer", "minimum": 1}, "from": output.Object{"type": "integer"}, "to": output.Object{"type": "integer"}},
-		}}
+		props["redirects"] = redirectsSchema()
 		d["min_arguments"] = 2
 		if c.Name() == "subtree" {
 			d["min_arguments"] = 1
@@ -375,4 +372,11 @@ func describeTree(d, options, props output.Object, connecting bool) {
 	node := output.Object{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": d["fields"]}
 	data["nodes"] = output.Object{"type": "array", "minItems": 1, "maxItems": taxonomy.MaxTreeNodes, "items": node}
 	props["data"] = output.Object{"type": "object", "required": required, "properties": data}
+}
+
+func redirectsSchema() output.Object {
+	return output.Object{"type": "array", "items": output.Object{
+		"type": "object", "required": []string{"position", "from", "to"},
+		"properties": output.Object{"position": output.Object{"type": "integer", "minimum": 1}, "from": output.Object{"type": "integer"}, "to": output.Object{"type": "integer"}},
+	}}
 }
