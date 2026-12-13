@@ -35,7 +35,7 @@ func summary(c *cobra.Command) output.Object {
 		formats = append(formats, "jsonl", "tsv")
 	}
 	if c.Flags().Lookup("newick") != nil {
-		formats = append(formats, "newick")
+		formats = append(formats, "newick", "bundle")
 	}
 	return output.Object{"path": strings.Fields(commandPath(c)), "summary": c.Short, "formats": formats}
 }
@@ -342,7 +342,9 @@ func describeDatabase(c *cobra.Command, d output.Object) {
 }
 
 func describeTree(d, options, props output.Object, connecting bool) {
-	d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv", "--newick"}}
+	d["mutually_exclusive"] = [][]string{{"--json", "--jsonl", "--tsv", "--newick", "--bundle"}}
+	options["--portable"].(output.Object)["requires"] = []string{"--newick"}
+	options["--bundle"].(output.Object)["files"] = []string{"tree.json", "nodes.tsv", "tree.nwk", "portable.nwk"}
 	options["--fields"].(output.Object)["requires_one_of"] = []string{"--json", "--jsonl", "--tsv"}
 	options["--limit"].(output.Object)["maximum"] = taxonomy.MaxTreeNodes
 	data := output.Object{
@@ -351,7 +353,7 @@ func describeTree(d, options, props output.Object, connecting bool) {
 	}
 	var required []string
 	if connecting {
-		fields := output.SimplifiedFields.Schema()
+		fields := output.ExportFields(output.SimplifiedFields).Schema()
 		fields["collapsed_taxids"].(output.Object)["items"] = output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxID}
 		d["fields"] = fields
 		options["--simplify"].(output.Object)["default_fields"] = strings.Split(output.SimplifiedFields.Names(), ",")
@@ -363,7 +365,7 @@ func describeTree(d, options, props output.Object, connecting bool) {
 			"items": output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxID},
 		}
 	} else {
-		d["fields"] = output.TreeFields.Schema()
+		d["fields"] = output.ExportFields(output.TreeFields).Schema()
 		d["ordering"] = "allocate breadth first in parent order, siblings by ascending TaxID, emit preorder"
 		options["--depth"].(output.Object)["maximum"] = taxonomy.MaxTreeDepth
 		required = []string{"root", "depth", "limit", "truncated", "nodes"}

@@ -16,7 +16,7 @@ const maxSelectionInputs = 1000
 
 func (s *session) treeCommand(connect bool) *cobra.Command {
 	var depth, limit int
-	var newick, stdin, simplify bool
+	var newick, portable, bundle, stdin, simplify bool
 	var fields string
 	cmd := &cobra.Command{Use: "tree TAXID", Short: "Show a bounded subtree including its root", Args: cobra.ExactArgs(1)}
 	f := cmd.Flags()
@@ -40,11 +40,16 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 		f.IntVar(&limit, "limit", 50, "total node budget including the root (1–1000)")
 	}
 	f.BoolVar(&newick, "newick", false, "export annotated Newick instead of terminal text")
+	f.BoolVar(&portable, "portable", false, "use taxid-prefixed labels without comments (requires --newick)")
+	f.BoolVar(&bundle, "bundle", false, "write a ZIP of JSON, TSV and both Newick forms to stdout")
 	f.StringVar(&fields, "fields", columns.Names(), "comma-separated node fields for JSON, JSONL or TSV")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		machine := s.json || s.jsonl || s.tsv
-		if newick && machine {
-			return errors.New("--newick excludes --json, --jsonl and --tsv")
+		if (newick || bundle) && machine || newick && bundle {
+			return errors.New("choose only one of --newick, --bundle, --json, --jsonl or --tsv")
+		}
+		if portable && !newick {
+			return errors.New("--portable requires --newick")
 		}
 		if f.Changed("fields") && !machine {
 			return errors.New("--fields requires --json, --jsonl or --tsv")
@@ -61,6 +66,10 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			if simplify && !f.Changed("fields") {
 				fields = available.Names()
 			}
+		}
+		available = output.ExportFields(available)
+		if bundle {
+			fields = available.Names()
 		}
 		p, err := available.Select(fields)
 		if err != nil {
@@ -114,6 +123,11 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			}
 		}
 		switch {
+		case portable:
+			if tree.Truncated {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Tree truncated. Use --bundle to retain cutoff counts.")
+			}
+			return s.respond(cmd, nil, output.PortableNewick(tree))
 		case newick:
 			return s.respond(cmd, nil, output.Newick(tree, s.snapshot))
 		case s.tsv:
@@ -121,15 +135,25 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 				fmt.Fprintln(cmd.ErrOrStderr(), "Tree truncated. Include omitted_children to locate cutoffs.")
 			}
 			return writeTSV(cmd, p, slices.Collect(tree.Preorder()))
-		case s.json || s.jsonl:
+		case s.json || s.jsonl || bundle:
+			var data output.Object
 			if connect {
-				data := output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}
+				data = output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}
 				if tree.Simplified {
 					data["simplified"] = true
 				}
-				return s.respond(cmd, data, "")
+			} else {
+				data = output.TreeRecord(tree, depth, limit, p)
 			}
-			return s.respond(cmd, output.TreeRecord(tree, depth, limit, p), "")
+			if bundle {
+				obj := s.envelope()
+				obj["data"] = data
+				if err := output.TreeBundle(cmd.OutOrStdout(), tree, obj, p); err != nil {
+					return operational(err)
+				}
+				return nil
+			}
+			return s.respond(cmd, data, "")
 		default:
 			return s.respond(cmd, nil, output.TerminalTree(tree))
 		}

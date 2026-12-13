@@ -58,7 +58,7 @@ func (fields Columns[T]) Schema() Object {
 	for _, f := range fields {
 		props[f.name] = Object{"type": f.kind}
 	}
-	for _, key := range []string{"parent", "current_taxid"} {
+	for _, key := range []string{"parent", "direct_parent", "current_taxid"} {
 		if _, ok := props[key]; ok {
 			props[key] = Object{"type": []string{"integer", "null"}}
 		}

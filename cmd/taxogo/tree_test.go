@@ -51,7 +51,7 @@ func checkTree(t *testing.T, run func(int, ...string) string, pin string) {
 	run(3, "tree", "102", "--json")
 	desc := decode(run(0, "schema", "tree", "--json"))["data"].(object)
 	opts := desc["options"].(object)
-	if desc["requires_db"] != true || desc["success_schema"] == nil || opts["--depth"].(object)["maximum"] != 64.0 || opts["--limit"].(object)["maximum"] != 1000.0 || !reflect.DeepEqual(desc["formats"], []any{"text", "json", "jsonl", "tsv", "newick"}) {
+	if desc["requires_db"] != true || desc["success_schema"] == nil || opts["--depth"].(object)["maximum"] != 64.0 || opts["--limit"].(object)["maximum"] != 1000.0 || !reflect.DeepEqual(desc["formats"], []any{"text", "json", "jsonl", "tsv", "newick", "bundle"}) {
 		t.Fatal(desc)
 	}
 }

@@ -19,6 +19,9 @@ func TestTreeLabelsAndCutoffs(t *testing.T) {
 	if got := TerminalTree(tree); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	if got := PortableNewick(tree); got != "((taxid4)taxid2,taxid3)taxid1;\n" {
+		t.Fatal(got)
+	}
 	want = "(('tip|4')'O''Brien, (α):x|2','line  |3'[omitted_children=2])'root|1'[snapshot=sha256:abc,truncated=true,omitted_children=1];\n"
 	if got := Newick(tree, "sha256:abc"); got != want {
 		t.Fatalf("got %q, want %q", got, want)

@@ -2,6 +2,8 @@ package output
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -33,6 +35,30 @@ var SimplifiedFields = append(ConnectionFields, field[*taxonomy.TreeNode]{"colla
 	}
 	return ids
 }})
+
+// ExportFields adds join keys and original classification information without
+// changing the default JSON or TSV projections.
+func ExportFields(base Columns[*taxonomy.TreeNode]) Columns[*taxonomy.TreeNode] {
+	return append(slices.Clone(base),
+		field[*taxonomy.TreeNode]{"portable_id", "string", func(n *taxonomy.TreeNode) any { return portableID(n.ID) }},
+		field[*taxonomy.TreeNode]{"direct_parent", "integer", func(n *taxonomy.TreeNode) any {
+			if n.Parent == nil {
+				return nil
+			}
+			return *n.Parent
+		}},
+		field[*taxonomy.TreeNode]{"edge_count", "integer", func(n *taxonomy.TreeNode) any {
+			if n.Level == 0 {
+				return 0
+			}
+			return len(n.Collapsed) + 1
+		}},
+	)
+}
+
+func portableID(id taxonomy.ID) string {
+	return "taxid" + strconv.FormatInt(int64(id), 10)
+}
 
 // Keep terminal and Newick labels on one line even for local archives.
 func label(s string) string {
@@ -82,6 +108,16 @@ func TerminalTree(t taxonomy.Tree) string {
 // Newick uses quoted labels for both internal and terminal taxa. Comments
 // preserve provenance and cut points without inventing branches or lengths.
 func Newick(t taxonomy.Tree, snapshot string) string {
+	return renderNewick(t, snapshot, false)
+}
+
+// PortableNewick uses unquoted alphanumeric labels, including on internal
+// nodes. The prefix distinguishes a TaxID from a numeric support value.
+func PortableNewick(t taxonomy.Tree) string {
+	return renderNewick(t, "", true)
+}
+
+func renderNewick(t taxonomy.Tree, snapshot string, portable bool) string {
 	var b strings.Builder
 	var visit func(*taxonomy.TreeNode)
 	visit = func(n *taxonomy.TreeNode) {
@@ -94,6 +130,10 @@ func Newick(t taxonomy.Tree, snapshot string) string {
 				visit(c)
 			}
 			b.WriteByte(')')
+		}
+		if portable {
+			b.WriteString(portableID(n.ID))
+			return
 		}
 		fmt.Fprintf(&b, "'%s|%d'", strings.ReplaceAll(label(n.Name), "'", "''"), n.ID)
 		// Some readers keep just one comment per node.
