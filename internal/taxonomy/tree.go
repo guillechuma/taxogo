@@ -26,6 +26,7 @@ type ChildReader interface {
 }
 
 type TreeNode struct {
+	Selected bool
 	Taxon
 	Level    int
 	Children []*TreeNode
