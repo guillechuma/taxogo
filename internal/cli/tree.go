@@ -16,7 +16,7 @@ const maxSelectionInputs = 1000
 
 func (s *session) treeCommand(connect bool) *cobra.Command {
 	var depth, limit int
-	var newick, stdin bool
+	var newick, stdin, simplify bool
 	var fields string
 	cmd := &cobra.Command{Use: "tree TAXID", Short: "Show a bounded subtree including its root", Args: cobra.ExactArgs(1)}
 	f := cmd.Flags()
@@ -24,7 +24,7 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 	if connect {
 		cmd.Use = "subtree TAXID [TAXID...]"
 		cmd.Short = "Connect selected taxa at their lowest common ancestor (* marks selections)"
-		cmd.Example = "  taxogo subtree 9606 9598 10090 --json\n  taxogo subtree --stdin --newick < taxids.txt"
+		cmd.Example = "  taxogo subtree 9606 9598 10090 --simplify --json\n  taxogo subtree --stdin --newick < taxids.txt"
 		cmd.Args = func(c *cobra.Command, args []string) error {
 			if stdin {
 				return cobra.NoArgs(c, args)
@@ -32,6 +32,7 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			return cobra.RangeArgs(1, maxSelectionInputs)(c, args)
 		}
 		columns = output.ConnectionFields
+		f.BoolVar(&simplify, "simplify", false, "collapse unselected single-child paths after applying the limit, include collapsed_taxids by default")
 		f.BoolVar(&stdin, "stdin", false, "read one selection of 1–1000 TaxIDs, one per line, instead of arguments")
 		f.IntVar(&limit, "limit", taxonomy.MaxTreeNodes, "maximum total nodes (1–1000), fail if exceeded")
 	} else {
@@ -54,7 +55,14 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			}
 			return err
 		}
-		p, err := columns.Select(fields)
+		available := columns
+		if connect {
+			available = output.SimplifiedFields
+			if simplify && !f.Changed("fields") {
+				fields = available.Names()
+			}
+		}
+		p, err := available.Select(fields)
 		if err != nil {
 			return &failure{"INVALID_FIELD", 2, err}
 		}
@@ -91,6 +99,9 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			if err != nil {
 				return operational(err)
 			}
+			if simplify {
+				tree = tree.Simplify()
+			}
 			s.noteRedirects(cmd, selection)
 		} else {
 			root, err := s.canonical(cmd, db, ids[0])
@@ -112,7 +123,11 @@ func (s *session) treeCommand(connect bool) *cobra.Command {
 			return writeTSV(cmd, p, slices.Collect(tree.Preorder()))
 		case s.json || s.jsonl:
 			if connect {
-				return s.respond(cmd, output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}, "")
+				data := output.Object{"root": tree.Root.ID, "inputs": ids, "limit": limit, "nodes": output.TreeNodes(tree, p)}
+				if tree.Simplified {
+					data["simplified"] = true
+				}
+				return s.respond(cmd, data, "")
 			}
 			return s.respond(cmd, output.TreeRecord(tree, depth, limit, p), "")
 		default:

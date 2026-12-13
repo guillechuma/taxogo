@@ -351,8 +351,12 @@ func describeTree(d, options, props output.Object, connecting bool) {
 	}
 	var required []string
 	if connecting {
-		d["fields"] = output.ConnectionFields.Schema()
-		d["ordering"] = "minimal connecting tree in preorder, siblings by ascending TaxID, inputs in request order"
+		fields := output.SimplifiedFields.Schema()
+		fields["collapsed_taxids"].(output.Object)["items"] = output.Object{"type": "integer", "minimum": 1, "maximum": taxonomy.MaxID}
+		d["fields"] = fields
+		options["--simplify"].(output.Object)["default_fields"] = strings.Split(output.SimplifiedFields.Names(), ",")
+		data["simplified"] = output.Object{"const": true}
+		d["ordering"] = "minimal connecting tree in preorder, siblings by ascending TaxID before simplification, inputs in request order"
 		required = []string{"root", "inputs", "limit", "nodes"}
 		data["inputs"] = output.Object{
 			"type": "array", "minItems": 1, "maxItems": maxSelectionInputs,

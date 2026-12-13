@@ -10,6 +10,7 @@ import (
 )
 
 func checkConnection(t *testing.T, run func(int, ...string) string, pin, bin string) {
+	checkSimplified(t, run, pin)
 	type obj = map[string]any
 	decode := func(data string) obj {
 		t.Helper()
@@ -86,7 +87,34 @@ func checkConnection(t *testing.T, run func(int, ...string) string, pin, bin str
 		t.Fatal("duplicate inputs")
 	}
 	desc := decode(run(0, "schema", "subtree", "--json"))["data"].(obj)
-	if desc["fields"].(obj)["selected"] == nil || desc["supports_stdin"] != true || desc["stdin"].(obj)["atomic"] != true || desc["max_arguments"] != 1000.0 || desc["options"].(obj)["--depth"] != nil {
+	if desc["options"].(obj)["--simplify"] == nil || desc["fields"].(obj)["collapsed_taxids"].(obj)["items"] == nil || desc["fields"].(obj)["selected"] == nil || desc["supports_stdin"] != true || desc["stdin"].(obj)["atomic"] != true || desc["max_arguments"] != 1000.0 || desc["options"].(obj)["--depth"] != nil {
 		t.Fatal(desc)
 	}
+}
+
+func checkSimplified(t *testing.T, run func(int, ...string) string, pin string) {
+	t.Helper()
+	args := []string{"subtree", "1", "9606", "--simplify"}
+	if got := run(0, args...); got != "root [1, no rank] *\n└── … (1 hidden) ── Homo sapiens [9606, species] *\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, append(args, "--newick")...); got != "('Homo sapiens|9606'[selected=true,collapsed_taxids=9605])'root|1'[snapshot="+pin+",truncated=false,simplified=true,selected=true];\n" {
+		t.Fatal(got)
+	}
+	if got := run(0, append(args, "--tsv", "--fields", "taxid,parent,level,collapsed_taxids")...); got != "taxid\tparent\tlevel\tcollapsed_taxids\n1\t\\N\t0\t[]\n9606\t1\t1\t[9605]\n" {
+		t.Fatal(got)
+	}
+	got := run(0, "subtree", "1", "101", "9606", "--simplify", "--jsonl")
+	for _, fragment := range []string{`"simplified":true`, `"inputs":[1,101,9606]`, `"collapsed_taxids":[]`, `"collapsed_taxids":[9605]`, `"redirects":[{"from":101,"position":2,"to":9606}]`} {
+		if !strings.Contains(got, fragment) {
+			t.Fatal(got)
+		}
+	}
+	if got := run(0, "subtree", "1", "9605", "9606", "--simplify", "--tsv", "--fields", "taxid,selected"); got != "taxid\tselected\n1\ttrue\n9605\ttrue\n9606\ttrue\n" {
+		t.Fatal(got)
+	}
+	if got := run(2, append(args, "--limit", "2", "--json")...); !strings.Contains(got, "TREE_LIMIT") {
+		t.Fatal(got)
+	}
+	run(2, "tree", "1", "--simplify")
 }

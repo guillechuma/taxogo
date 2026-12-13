@@ -1,9 +1,12 @@
 package output
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/guillechuma/taxogo/internal/taxonomy"
 )
 
 var tsvEscape = strings.NewReplacer("\\", "\\\\", "\t", "\\t", "\n", "\\n", "\r", "\\r")
@@ -26,6 +29,12 @@ func (p Columns[T]) TSV(w io.Writer, rows []T) error {
 			switch v := f.value(row).(type) {
 			case nil:
 				b.WriteString("\\N")
+			case []taxonomy.ID:
+				data, err := json.Marshal(v)
+				if err != nil {
+					return err
+				}
+				b.Write(data)
 			case string:
 				b.WriteString(tsvEscape.Replace(v))
 			default:
