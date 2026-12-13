@@ -186,6 +186,40 @@ For example, if the visible parent is 207598, the node is 9606 and the array is 
 
 Text marks each collapsed edge with `… (N hidden)`. Newick includes `simplified=true` on the root and `collapsed_taxids` on each collapsed edge's child, with multiple IDs separated by `|`. Retain JSON if your Newick reader drops comments.
 
+### Tree exports
+
+Both `tree` and `subtree` accept `--newick --portable` for an unannotated topology. All labels, including internal taxa, use `taxid` followed by the decimal canonical ID, such as `taxid9606`. The prefix distinguishes a label from a numeric support value. There are no branch lengths. A truncated bounded tree warns on stderr. Portable Newick alone carries no cutoff, selection, hidden path or snapshot metadata.
+
+Three additional fields are available with `--fields` in JSON, JSONL and TSV.
+
+| Field | Meaning |
+| --- | --- |
+| `portable_id` | Exact label used in portable Newick |
+| `direct_parent` | Immediate parent in the source snapshot, null at the taxonomy root. It can be outside the exported tree. |
+| `edge_count` | Original classification steps from the displayed parent, zero at the displayed root and one for a direct edge. Sum this column to count original edges in the exported connection. |
+
+Use `--bundle` to write a ZIP to stdout. Redirect it to a file or pipe it to a ZIP reader. The flag excludes `--fields` and all other output modes. Supply the same snapshot, ordered inputs and options to reproduce an archive with the same TaxoGo build. Reordering inputs changes the JSON provenance even when topology stays identical.
+
+| File | Contents |
+| --- | --- |
+| `tree.json` | Standard success envelope with every available node field, snapshot and applicable redirects |
+| `nodes.tsv` | The same nodes and fields in traversal order, with the standard TSV escaping rules |
+| `tree.nwk` | Annotated Newick, identical to `--newick` |
+| `portable.nwk` | Topology with portable IDs, identical to `--newick --portable` |
+
+For example, after extracting the README example into `selection/`, check the labels in R with the optional `ape` package. Read the one-node case directly from the table because `ape` 5.8.1 misreads a bare singleton label. TaxoGo preserves the singleton without adding a synthetic root.
+
+```r
+nodes <- read.delim("selection/nodes.tsv", quote = "", comment.char = "",
+                    na.strings = "\\N", colClasses = "character")
+if (nrow(nodes) > 1) {
+  tree <- ape::read.tree("selection/portable.nwk")
+  labels <- c(tree$tip.label, tree$node.label)
+  stopifnot(length(labels) == nrow(nodes), setequal(labels, nodes$portable_id))
+  nodes <- nodes[match(labels, nodes$portable_id), ]
+}
+```
+
 ## Wire formats
 
 **JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects, except that a root parent lookup returns `data: null`. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.

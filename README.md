@@ -131,6 +131,15 @@ For a compact view, keep the selected taxa and the points where their paths meet
 
 Each `… (N hidden)` counts intermediate ancestors on that branch. Add `--json` to recover their TaxIDs in order. The [simplification rules](docs/cli.md#simplifying-a-connection) preserve selected ancestors and apply the node limit to the full connection.
 
+## Export a tree for analysis
+
+```sh
+./taxogo subtree 9606 9598 10090 7955 7227 --simplify --bundle > selection.zip
+unzip selection.zip -d selection
+```
+
+Open `selection/portable.nwk` in a tree reader and join its tip and internal labels to `portable_id` in `selection/nodes.tsv`. Keep `tree.json` for the snapshot, requested IDs and original paths. The archive also includes annotated `tree.nwk`. All four files come from one query. Both `tree` and `subtree` support [bundles and portable Newick](docs/cli.md#tree-exports).
+
 ## Show a tree or export Newick
 
 ```sh

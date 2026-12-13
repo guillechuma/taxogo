@@ -98,6 +98,10 @@ Keep the original taxon parent and absolute depth intact. Use `ViewParent` and r
 
 The domain builder reads indexed direct children breadth first and caps each request at the remaining node budget. The storage adapter reuses the direct-child page query with one lookahead row. No SQL recursion or full sibling scan is needed. The builder checks parent IDs, depth, sibling order, duplicate IDs and requested row counts. It retains at most 1,000 nodes, with at most 64 edges on a path. Stored child counts distinguish a genuine leaf from a cutoff without another query. Terminal and Newick renderers use the same child lists as the preorder iterator for machine output.
 
+### Tree export consistency
+
+All bundle entries come from a single materialized tree and snapshot. JSON and TSV share one full projection. The Newick forms use the same traversal, and the portable label formatter also supplies the table join key. ZIP entries have fixed names, order and timestamps and use stored bytes so compressor changes cannot alter the output. Stream the archive to stdout without temporary files or a second database read.
+
 ### Sampling and subtree summaries
 
 For `pcg-taxid-v1`, initialize Go’s `math/rand/v2` PCG with the input seed and zero. Draw one zero-based ordinal with `Int64N` over the eligible population ordered by numeric TaxID. This gives each current record equal weight even when identifiers are sparse.
