@@ -47,6 +47,7 @@ The top-level snapshot ID hashes the original compressed bytes. The index checks
 | `children TAXID` | Page of taxa | Return immediate children only. A leaf returns an empty page. |
 | `siblings TAXID` | Page of taxa | Other children of the same parent. Exclude the canonical input. The root has no siblings. |
 | `descendants TAXID` | Page of taxa | All nodes below the input, excluding the input itself. |
+| `subtree TAXID [TAXID...]` | Minimal connecting tree | Connect selected taxa at their lowest common ancestor. |
 | `tree TAXID` | Bounded tree | Include the canonical input and render or export the selected branches. |
 | `lca A B [C ...]` | One taxon | Deepest node shared by every input lineage. |
 | `path A B` | Page of taxa | Inclusive path from A through the shared ancestor to B. |
@@ -165,6 +166,16 @@ JSON and JSONL carry a single object in `data` with canonical `root` TaxID, requ
 
 `--newick` is exclusive with the other formats and `--fields`. It emits one semicolon-terminated tree with a trailing newline. Every label, including an internal node, is single-quoted as `'scientific name|TaxID'`. Embedded apostrophes double. Split at the final pipe to recover the ID. Control characters become spaces in text and Newick. No synthetic tips or branch lengths are added. Each cutoff gets an `[omitted_children=N]` comment. The root always has a single comment containing `snapshot`, `truncated` and, if applicable, `omitted_children`. Readers may discard comments.
 
+### Minimal connecting trees
+
+`subtree TAXID [TAXID...]` takes 1–1,000 TaxIDs. Alternatively, `subtree --stdin` takes one TaxID per line (up to 64 KiB each, LF or CRLF, final newline optional). All lines form one selection. Any invalid, deleted or unknown TaxID fails the whole query with a one-based position. JSONL returns one envelope for the entire selection.
+
+The root is the lowest common ancestor of the distinct current IDs. One distinct ID returns just that node. Each path includes every immediate parent up to the root, including unranked nodes. Other branches are excluded. Nodes appear in preorder with siblings sorted by ascending numeric TaxID. The node limit (`--limit`, default 1,000, range 1–1,000) includes the root. Exceeding it returns `TREE_LIMIT` (exit 2) with empty stdout. There is no depth cutoff.
+
+JSON and JSONL include `data.root`, `data.inputs` (original IDs in order, including duplicates), `data.limit` and `data.nodes`. Top-level `redirects` record each merged ID by input position. The default node fields are `taxid,parent,level,name,rank,child_count,selected`. The root has null parent and level zero. `child_count` counts all direct children in the snapshot. `selected` is true for every canonical input, including a selected ancestor. Use `--fields` to project nodes in JSON, JSONL or TSV.
+
+Text marks selections with `*`. Newick uses the label rules above and marks selections with `[selected=true]`, folding the marker into the snapshot comment for a selected root. The root reports `truncated=false` for the complete connection. Keep the JSON alongside Newick to preserve input order and redirects.
+
 ## Wire formats
 
 **JSON** writes exactly one UTF-8 object and a newline on success. Required keys are `schema_version`, `snapshot` (null for discovery and binary version) and `data`. Singletons are objects, except that a root parent lookup returns `data: null`. Collections are arrays. Paginated collections include `page`. Redirects are optional top-level metadata. A command failure leaves stdout empty and emits a single error object on stderr when JSON mode is selected and recognizable.
@@ -205,7 +216,7 @@ Candidates above are synthetic. Branch on codes, never prose. `details` is optio
 | Exit | Meaning | Example codes |
 | --- | --- | --- |
 | 0 | Complete success, including empty collections | — |
-| 2 | Invalid invocation or operand | `USAGE`, `INVALID_FIELD`, `INVALID_TAXID`, `INVALID_NAME` |
+| 2 | Invalid invocation or operand | `USAGE`, `INVALID_FIELD`, `INVALID_TAXID`, `INVALID_NAME`, `TREE_LIMIT`, `INPUT_TOO_LONG` |
 | 3 | No unique current identity | `UNKNOWN_TAXID`, `DELETED_TAXID`, `NAME_NOT_FOUND`, `AMBIGUOUS_NAME`, `NO_MATCH` |
 | 4 | Dataset unavailable or incompatible | `DB_MISSING`, `SNAPSHOT_NOT_FOUND`, `INDEX_INCOMPATIBLE`, `INVALID_DUMP` |
 | 5 | Operational failure | `IO_ERROR`, `DOWNLOAD_FAILED`, `DB_BUSY` |

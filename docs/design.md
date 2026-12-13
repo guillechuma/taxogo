@@ -82,6 +82,12 @@ Use a binary prefix range over normalized text. Treat user punctuation literally
 
 Compute depths and direct child counts during import. Leave descendant and rank aggregates on demand until profiling supports materialization. Later metadata fields should distinguish raw division and genetic code values from effective inherited values. Record inheritance flags and source ancestors. Provide names as a separate collection so a normal lookup stays small.
 
+### Minimal connecting trees
+
+`Selection.ConnectingTree` groups distinct selected taxa by absolute depth and walks the deepest active paths upward one generation at a time. Paths merge when they reach the same parent, including a parent already selected. The last active node is the lowest common ancestor. Validate its ancestry once without adding those ancestors to the result. This requires only parent lookups and never scans unrelated descendants.
+
+Keep immediate edges and selection flags, compute levels relative to the result root and sort siblings by numeric TaxID. Input order and duplicates affect provenance only. The node budget applies to the union of paths. Exceeding it fails the whole request because truncation could drop a selection.
+
 ### Bounded trees
 
 The domain builder reads indexed direct children breadth first and caps each request at the remaining node budget. The storage adapter reuses the direct-child page query with one lookahead row. No SQL recursion or full sibling scan is needed. The builder checks parent IDs, depth, sibling order, duplicate IDs and requested row counts. It retains at most 1,000 nodes, with at most 64 edges on a path. Stored child counts distinguish a genuine leaf from a cutoff without another query. Terminal and Newick renderers use the same child lists as the preorder iterator for machine output.

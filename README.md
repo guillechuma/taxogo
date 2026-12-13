@@ -2,7 +2,7 @@
 
 TaxoGo is a Go CLI in development for querying and navigating the NCBI Taxonomy. An agent should be able to resolve a name, follow a relationship and return just the fields it needs, all against the same local snapshot.
 
-**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships, bounded trees, Newick export, a local interactive explorer and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
+**Status — early prototype.** The CLI supports NCBI downloads, offline imports, snapshot management, name and TaxID queries, hierarchy navigation, taxonomic relationships, bounded and minimal connecting trees, Newick export, a local interactive explorer and command discovery. All query commands support text, JSON, JSON Lines and TSV. The included SQLite fixture has three nodes and a deliberately shortened hierarchy. Its relationships, counts and historical IDs are synthetic.
 
 ## Get started
 
@@ -103,6 +103,25 @@ Use a resolved TaxID as the starting point. For example, inspect the lineage of 
 Lineage includes the root and input. Descendants exclude the input and appear one generation at a time, sorted by TaxID within each generation. Use `--depth 1` for direct children or omit it to visit every generation. Filtering by rank preserves paths through intermediate nodes.
 
 Collections return up to 50 records by default. Use `--limit`, `--offset` and `--snapshot` for paging. Use `--count` alone with any rank or depth filter to get the full matching count.
+
+## Connect a set of taxa
+
+Use `subtree` to see how selected taxa connect. For example, `./taxogo subtree 9606 9598` shows the paths from their lowest common ancestor. An asterisk marks each selection.
+
+```text
+Homininae [207598, subfamily]
+├── Pan [9596, genus]
+│   └── Pan troglodytes [9598, species] *
+└── Homo [9605, genus]
+    └── Homo sapiens [9606, species] *
+```
+
+```sh
+./taxogo subtree 9606 9598 10090 7955 7227 --json
+printf '9606\n9598\n10090\n' | ./taxogo subtree --stdin --newick > selection.nwk
+```
+
+Every intermediate taxon stays in the [connecting tree](docs/cli.md#minimal-connecting-trees). The command accepts up to 1,000 inputs and fails if the result exceeds 1,000 nodes. To browse descendants from a single root, use `tree`.
 
 ## Show a tree or export Newick
 
